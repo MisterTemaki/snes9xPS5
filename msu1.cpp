@@ -17,6 +17,10 @@ STREAM dataStream = NULL;
 STREAM audioStream = NULL;
 uint32 audioLoopPos;
 size_t partial_frames;
+// Snes9x PS5 2.13: the track the open audio file is (-1: none), so a quick load can tell it's still the right one
+static int audioTrack = -1;
+// Snes9x PS5 2.13: run-ahead's frames (shown, then thrown away) leave the MSU-1 track alone
+bool8 S9xMSU1AheadFrames = FALSE;
 
 // Sample buffer
 static Resampler *msu_resampler = NULL;
@@ -103,6 +107,7 @@ static void AudioClose()
 		CLOSE_STREAM(audioStream);
 		audioStream = NULL;
 	}
+	audioTrack = -1;
 }
 
 static bool AudioOpen()
@@ -133,6 +138,7 @@ static bool AudioOpen()
         MSU1.MSU1_AUDIO_POS = 8;
 
 		MSU1.MSU1_STATUS &= ~AudioError;
+		audioTrack = MSU1.MSU1_CURRENT_TRACK;
 		return true;
 	}
 
@@ -225,6 +231,11 @@ bool S9xMSU1ROMExists(void)
 
 void S9xMSU1Generate(size_t sample_count)
 {
+	// Snes9x PS5 2.13: no sample read in a frame run ahead (not heard; the state, the file's place in the track included,
+	// comes back after it, so reading would only mean moving the file back every frame)
+	if (S9xMSU1AheadFrames)
+		return;
+
 	partial_frames += 4410 * (sample_count / 2);
 
 	while (partial_frames >= 3204)
@@ -400,34 +411,62 @@ void S9xMSU1SetOutput(Resampler *resampler)
 	msu_resampler = resampler;
 }
 
+// Snes9x PS5 2.13: the audio part of a load: the state's track opened again, at its place
+static void ReopenAudio(void)
+{
+	uint32 savedPosition = MSU1.MSU1_AUDIO_POS;
+
+	if (AudioOpen())
+	{
+		REVERT_STREAM(audioStream, 4, 0);
+		READ_STREAM((char *)&audioLoopPos, 4, audioStream);
+		audioLoopPos = GET_LE32(&audioLoopPos);
+		audioLoopPos <<= 2;
+		audioLoopPos += 8;
+
+		MSU1.MSU1_AUDIO_POS = savedPosition;
+		REVERT_STREAM(audioStream, MSU1.MSU1_AUDIO_POS, 0);
+	}
+	else
+	{
+		MSU1.MSU1_STATUS &= ~(AudioPlaying | AudioRepeating);
+		MSU1.MSU1_STATUS |= AudioError;
+	}
+}
+
 void S9xMSU1PostLoadState(void)
 {
+	// Snes9x PS5 2.13: a quick load (run-ahead's, every frame; netplay's rollback) moves the open files back to the state's
+	// places instead of opening them again (slow on a network share, and read again from the start in a .msu1 pack), and
+	// leaves the sample buffer to the frontend (run-ahead puts it back as it was; netplay's frames run again aren't heard).
+	// A file not open, or another track than the state's, goes the full way.
+	if (Settings.FastSavestates)
+	{
+		if (dataStream && dataStream->pos() != MSU1.MSU1_DATA_POS) // none open: the game has no data file (opened at load)
+			REVERT_STREAM(dataStream, MSU1.MSU1_DATA_POS, 0);
+
+		if (MSU1.MSU1_STATUS & AudioPlaying)
+		{
+			if (audioStream && audioTrack == int(MSU1.MSU1_CURRENT_TRACK))
+			{
+				if (audioStream->pos() != MSU1.MSU1_AUDIO_POS)
+					REVERT_STREAM(audioStream, MSU1.MSU1_AUDIO_POS, 0);
+			}
+			else
+				ReopenAudio();
+		}
+
+		partial_frames = 0;
+		return;
+	}
+
 	if (DataOpen())
 	{
         REVERT_STREAM(dataStream, MSU1.MSU1_DATA_POS, 0);
 	}
 
 	if (MSU1.MSU1_STATUS & AudioPlaying)
-	{
-		uint32 savedPosition = MSU1.MSU1_AUDIO_POS;
-
-		if (AudioOpen())
-		{
-            REVERT_STREAM(audioStream, 4, 0);
-            READ_STREAM((char *)&audioLoopPos, 4, audioStream);
-			audioLoopPos = GET_LE32(&audioLoopPos);
-			audioLoopPos <<= 2;
-			audioLoopPos += 8;
-
-			MSU1.MSU1_AUDIO_POS = savedPosition;
-            REVERT_STREAM(audioStream, MSU1.MSU1_AUDIO_POS, 0);
-		}
-		else
-		{
-			MSU1.MSU1_STATUS &= ~(AudioPlaying | AudioRepeating);
-			MSU1.MSU1_STATUS |= AudioError;
-		}
-	}
+		ReopenAudio();
 
 	if (msu_resampler)
 		msu_resampler->clear();

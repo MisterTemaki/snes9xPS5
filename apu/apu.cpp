@@ -128,6 +128,21 @@ void S9xLandSamples(void)
         spc::sound_in_sync = false;
 }
 
+// Snes9x PS5 2.13: where the two sample buffers end. Run-ahead takes it after the frame the game is on and puts it back
+// after the frames it runs ahead, so their samples are gone and those of the frame before (with the resamplers' history)
+// stay; nothing reads from the buffers in between, and a push only writes past the end.
+void S9xGetSamplesEnd(int *spc_end, int *msu_end)
+{
+    *spc_end = spc::resampler.end;
+    *msu_end = msu::resampler.end;
+}
+
+void S9xSetSamplesEnd(int spc_end, int msu_end)
+{
+    spc::resampler.end = spc_end;
+    msu::resampler.end = msu_end;
+}
+
 void S9xClearSamples(void)
 {
     spc::resampler.clear();

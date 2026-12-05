@@ -18,17 +18,21 @@ multitap) into work RAM $20-$27 every frame, and paints the backdrop from the B 
 player 2, blue for player 3 (mixed when several are held; black when none is).
 msu: an NTSC ROM that also starts MSU-1 track 1 at full volume, playing and repeating (write $2004/$2005 =
 track 1, $2006 = volume $FF, $2007 = play + repeat), as an MSU-1 patched game does.
+lag / lagmsu (2.13, run-ahead): an NTSC ROM that answers B two frames late, as many games do: each NMI keeps B for
+three frames ($32 this one, $33 the one before, $34 two before) and paints the backdrop green from $34 (else red), with
+the frame counter ($11) in the blue bits, so every frame's picture is its own. lagmsu also plays MSU-1 track 1 (as msu).
 """
 import struct
 import sys
 
 out = sys.argv[1]
 region = sys.argv[2] if len(sys.argv) > 2 else "ntsc"
-msu = region == "msu"
+msu = region in ("msu", "lagmsu")
+lag = region in ("lag", "lagmsu")
 ra = region == "ra"
 netplay = region == "netplay"
 sram = {"sram": 0x42, "sram2": 0x43}.get(region)
-if msu or sram or ra or netplay:
+if msu or sram or ra or netplay or lag:
     region = "ntsc"
 
 rom = bytearray([0xFF] * 0x8000)
@@ -51,7 +55,9 @@ reset = bytes([
 ]) if sram else b"") + (bytes([
     0xA9, 0x5A, 0x8F, 0x01, 0x00, 0x70,  # LDA #$5A; STA $700001  the battery RAM's second byte
     0x64, 0x10, 0x64, 0x11,  # STZ $10; STZ $11   joypad copy, frame counter
-]) if ra else b"") + bytes([
+]) if ra else b"") + (bytes([
+    0x64, 0x11, 0x64, 0x32, 0x64, 0x33, 0x64, 0x34,  # STZ $11, $32, $33, $34   frame counter, B three frames
+]) if lag else b"") + bytes([
     0xA9, 0x81, 0x8D, 0x00, 0x42,  # LDA #$81; STA $4200  NMI + auto joypad read
     0xCB,                    # loop: WAI
     0x80, 0xFD,              # BRA loop
@@ -94,6 +100,24 @@ if netplay:
         0x9C, 0x21, 0x21,        # STZ $2121
         0xA5, 0x30, 0x8D, 0x22, 0x21,
         0xA5, 0x31, 0x8D, 0x22, 0x21,
+        0x68, 0x40,              # PLA; RTI
+    ])
+if lag:
+    nmi = bytes([
+        0x48,                    # PHA
+        0xAD, 0x10, 0x42,        # LDA $4210       acknowledge NMI
+        0xE6, 0x11,              # INC $11         frame counter
+        0xA5, 0x33, 0x85, 0x34,  # LDA $33; STA $34   B two frames ago
+        0xA5, 0x32, 0x85, 0x33,  # LDA $32; STA $33   B a frame ago
+        0xAD, 0x19, 0x42, 0x29, 0x80, 0x85, 0x32,  # LDA $4219; AND #$80; STA $32   B now
+        0x9C, 0x21, 0x21,        # STZ $2121
+        0xA5, 0x34,              # LDA $34
+        0xF0, 0x12,              # BEQ red
+        0xA9, 0xE0, 0x8D, 0x22, 0x21,  # green: low byte $E0
+        0xA5, 0x11, 0x29, 0x1F, 0x0A, 0x0A, 0x09, 0x03, 0x8D, 0x22, 0x21,  # high: (counter & 31) << 2 | 3
+        0x68, 0x40,              # PLA; RTI
+        0xA9, 0x1F, 0x8D, 0x22, 0x21,  # red: low byte $1F
+        0xA5, 0x11, 0x29, 0x1F, 0x0A, 0x0A, 0x8D, 0x22, 0x21,  # high: (counter & 31) << 2
         0x68, 0x40,              # PLA; RTI
     ])
 rom[0x0000:0x0000 + len(reset)] = reset

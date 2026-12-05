@@ -20,8 +20,13 @@ struct Settings
 	int shortcut_pause = 0; // L3+R3 by default
 	int shortcut_list = 3; // Touchpad+Options
 	int shortcut_cheats = 1; // L2+R3
+	int shortcut_rewind = 5; // 2.13: L2+Triangle, held
 	bool transparency = true; // Snes9x "Transparency"
 	int superfx_clock = 100; // % (Snes9x SuperFXClockMultiplier)
+	// 2.13: run-ahead (RetroArch's Run-Ahead): 0 off, 1-4 frames run ahead of the one the game is on, the last one shown
+	int run_ahead = 0;
+	// 2.13: rewind (bsnes's): the game's state kept before every frame while on; the Rewind shortcut held goes back
+	bool rewind = false;
 	bool covers_download = true; // fetch box art from libretro-thumbnails
 	bool debug_logs = false;     // boot.log and the others in /data/snes9x/logs (OrbisLogSetEnabled); off by default
 	int language = 0;            // fe::Language: 0 English (the default), 1 Spanish, 2 Portuguese (Brazil), 3 French, 4 German

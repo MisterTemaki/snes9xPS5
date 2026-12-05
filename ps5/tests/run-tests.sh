@@ -3058,6 +3058,141 @@ wait
 expect "grep -q 'refused (1 rom)' $H/root/logs/boot.log && grep -q 'stopped: The host is playing another game, or another version of it.' $J/root/logs/boot.log" "another game: the host refuses it, the other is told why"
 expect "grep -q '\[netplay\] hosting: nobody else in' $H/root/logs/boot.log && ! grep -q 'epoch 1' $H/root/logs/boot.log" "... and the host's game goes on alone"
 
+echo "== 46. run-ahead and 4:3 integer height (2.13): the frame shown is the one n frames ahead (a game that answers B two frames late answers at once with 2), the sound is the same sample for sample (MSU-1 included, from files or a .msu1 pack), the game's own frames and state are untouched; a state that doesn't come back or a game too slow turns it off; the setting's row; the 4:3 integer-height picture"
+# the backdrop at the picture's centre: g when green, r when red (lag.sfc paints green from B two frames before)
+lagcol() { python3 -c "
+import sys
+d = open(sys.argv[1], 'rb').read()
+p = d.split(b'\n', 3); w, h = map(int, p[1].split()); i = (540 * w + 960) * 3
+r, g = p[3][i], p[3][i + 1]
+print('g' if g > 128 and r < 128 else 'r' if r > 128 and g < 128 else '?')" "$1" 2>/dev/null; }
+firstgreen() { local f; for f in $(seq ${2:-96} $((${2:-96} + 14))); do [ "$(lagcol "$1/dump/flip$(printf %05d $f).ppm")" = g ] && { echo $f; return; }; done; echo none; }
+# a state file's game blocks, as fe_emu.cpp's StateHash takes them, without the ROM's file name (NAM: another folder here)
+statesum() { python3 -c "
+import sys, zlib
+d = open(sys.argv[1], 'rb').read()
+if d[:2] == b'\x1f\x8b':
+    import gzip; d = gzip.decompress(d)
+pos = d.index(b'\n') + 1; crc = zlib.crc32(d[:pos])
+while pos + 11 <= len(d) and d[pos + 3:pos + 4] == b':' and d[pos + 10:pos + 11] == b':':
+    b = d[pos:pos + 11]
+    n = int.from_bytes(b[6:10], 'big') if b[4:6] == b'--' else int(b[4:10])
+    if b[:3] not in (b'SHO', b'MID', b'NAM'):
+        crc = zlib.crc32(d[pos:pos + 11 + n], crc)
+    pos += 11 + n
+print('%08x' % crc)" "$1" 2>/dev/null; }
+# a. B held from flip 100 to 170; a quick save at 150 (L2 + Up, B still held)
+T0=$(newroot t46a0); T2=$(newroot t46a2)
+for t in "$T0" "$T2"; do python3 tests/make_test_rom.py "$t/root/roms/lag.sfc" lag >/dev/null; done
+printf 'run_ahead=2\n' >>"$T2/root/snes9x-ps5.ini"
+PADA="0:0;100:$CROSS;150:$(printf %x $((0x$CROSS | 0x$L2 | 0x$UP)));152:$CROSS;170:0;220:$L3R3;222:0;232:$UP;234:0;240:$CROSS;242:0"
+DUMPS="60,62,$(seq -s, 96 110),120,122"
+rc0=$(run "$T0" "$PADA" "$DUMPS" "$T0/root/roms/lag.sfc")
+rc2=$(run "$T2" "$PADA" "$DUMPS" "$T2/root/roms/lag.sfc")
+g0=$(firstgreen "$T0"); g2=$(firstgreen "$T2")
+expect "[ $rc0 = 0 ] && [ $rc2 = 0 ]" "both runs exit 0 (got $rc0, $rc2)"
+expect "grep -q 'run-ahead ready: state [0-9]* bytes' $T2/root/logs/boot.log && ! grep -q 'run-ahead' $T0/root/logs/boot.log" "run_ahead=2: run-ahead checks the game's state once; without it, nothing"
+expect "[ \"$g0\" != none ] && [ \"$g2\" != none ] && [ \$(( $g0 - $g2 )) = 2 ]" "B answered two frames sooner with 2 frames of run-ahead (green from flip $g0 without, $g2 with)"
+expect "cmp -s $T2/dump/flip00060.ppm $T0/dump/flip00062.ppm && cmp -s $T2/dump/flip00120.ppm $T0/dump/flip00122.ppm" "with 2, the picture at flips 60 and 120 is the one without at 62 and 122 (the frame counter in the blue)"
+expect "! cmp -s $T0/dump/flip00060.ppm $T0/dump/flip00062.ppm" "... and the pictures do differ from frame to frame"
+expect "[ -f $T0/root/states/lag.000 ] && [ \"\$(statesum $T0/root/states/lag.000)\" = \"\$(statesum $T2/root/states/lag.000)\" ]" "the state saved at flip 150 is the same game state with run-ahead as without (its picture aside)"
+expect "! grep -q 'runtime error\|AddressSanitizer' $T0/out.txt $T2/out.txt" "no sanitizer reports"
+# b. the sound, sample for sample: an MSU-1 game (its track from files, then from a .msu1 pack), without run-ahead, with
+#    2 and with 4 frames
+for kind in files pack; do
+	for n in 0 2 4; do
+		T=$(newroot t46b$kind$n)
+		mkdir -p "$T/root/roms/Sub"
+		python3 tests/make_test_rom.py "$T/root/roms/Sub/Msu Test.sfc" lagmsu >/dev/null
+		if [ $kind = files ]; then
+			: >"$T/root/roms/Sub/Msu Test.msu"
+			msu_pcm "$T/root/roms/Sub/Msu Test-1.pcm"
+		else
+			msu_pcm "$T/track.pcm"
+			python3 -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1],'w'); z.writestr('Msu Test.msu',b''); z.write(sys.argv[2],'Msu Test-1.pcm'); z.close()" "$T/root/roms/Sub/Msu Test.msu1" "$T/track.pcm"
+		fi
+		printf 'run_ahead=%d\n' $n >>"$T/root/snes9x-ps5.ini"
+		SNES9X_HOST_MIX_DUMP=$T/mix.raw run "$T" "0:0;80:$CROSS;140:0;300:$L3R3;305:0;320:$UP;322:0;330:$CROSS;332:0" "" "$T/root/roms/Sub/Msu Test.sfc" >/dev/null
+	done
+	B0=$WORK/t46b${kind}0; B2=$WORK/t46b${kind}2; B4=$WORK/t46b${kind}4
+	nz=$(python3 -c "import sys,array; a=array.array('h'); a.frombytes(open(sys.argv[1],'rb').read()); print(sum(1 for v in a if v))" "$B0/mix.raw" 2>/dev/null)
+	expect "[ \"${nz:-0}\" -gt 100000 ] && grep -q 'run-ahead ready' $B2/root/logs/boot.log && grep -q 'run-ahead ready' $B4/root/logs/boot.log" "MSU-1 ($kind): the track is heard (${nz:-0} non-zero samples) and run-ahead is on with 2 and 4"
+	expect "[ -s $B0/mix.raw ] && cmp -s $B0/mix.raw $B2/mix.raw && cmp -s $B0/mix.raw $B4/mix.raw" "MSU-1 ($kind): every sample mixed is the same with 2 and 4 frames of run-ahead as without ($(stat -c %s $B0/mix.raw 2>/dev/null) bytes)"
+	expect "! grep -q 'runtime error\|AddressSanitizer' $B0/out.txt $B2/out.txt $B4/out.txt" "no sanitizer reports"
+done
+# c. a game too slow for it (the host's budget set to nothing): off after 120 frames, said once; the game goes on (B
+#    held from flip 200 is answered as without run-ahead: as the run without it answered B held from 100, 100 flips later)
+T=$(newroot t46c)
+python3 tests/make_test_rom.py "$T/root/roms/lag.sfc" lag >/dev/null
+printf 'run_ahead=1\n' >>"$T/root/snes9x-ps5.ini"
+rc=$(SNES9X_HOST_AHEAD_BUDGET_MS=0 run "$T" "0:0;200:$CROSS;230:0;260:$L3R3;262:0;272:$UP;274:0;280:$CROSS;282:0" "$(seq -s, 196 210)" "$T/root/roms/lag.sfc")
+gc=$(firstgreen "$T" 196)
+expect "[ $rc = 0 ] && [ \$(grep -c 'run-ahead: off for this game (too slow: ' $T/root/logs/boot.log) = 1 ]" "too slow: run-ahead off for the game, logged once with the time a frame took"
+expect "[ \"$gc\" != none ] && [ \$(( $gc - 100 )) = \"$g0\" ]" "... and from then on B is answered as without run-ahead (green from flip $gc)"
+# d. a state that doesn't come back exactly: off at once, the game as without run-ahead
+T=$(newroot t46d)
+python3 tests/make_test_rom.py "$T/root/roms/lag.sfc" lag >/dev/null
+printf 'run_ahead=3\n' >>"$T/root/snes9x-ps5.ini"
+rc=$(SNES9X_HOST_AHEAD_INEXACT=1 run "$T" "$PADA" "$DUMPS" "$T/root/roms/lag.sfc")
+expect "[ $rc = 0 ] && grep -q 'run-ahead: off for this game (its state does not come back exactly)' $T/root/logs/boot.log && ! grep -q 'run-ahead ready' $T/root/logs/boot.log" "a state that doesn't come back exactly: run-ahead off for the game"
+expect "[ \"\$(firstgreen $T)\" = \"$g0\" ] && cmp -s $T/dump/flip00062.ppm $T0/dump/flip00062.ppm" "... the game runs as without it (the same pictures)"
+# e. the setting's row: Settings (Triangle), Down to Run-ahead (after Super FX clock), Right twice: 2 frames, saved;
+#    then Left three times: round to 4
+T=$(newroot t46e)
+python3 tests/make_test_rom.py "$T/root/roms/lag.sfc" lag >/dev/null
+PAD=$(net_pad <<STEPS
+frame 40
+press TRIANGLE
+press DOWN 9
+press RIGHT 2
+press CIRCLE
+wait 8
+press OPTIONS
+wait 8
+press CROSS
+STEPS
+)
+rc=$(run "$T" "$PAD" "")
+expect "[ $rc = 0 ] && grep -q '^run_ahead=2$' $T/root/snes9x-ps5.ini" "Settings, Run-ahead, Right twice: run_ahead=2 saved"
+PAD=$(net_pad <<STEPS
+frame 40
+press TRIANGLE
+press DOWN 9
+press LEFT 3
+press CIRCLE
+wait 8
+press OPTIONS
+wait 8
+press CROSS
+STEPS
+)
+rc=$(run "$T" "$PAD" "")
+expect "[ $rc = 0 ] && grep -q '^run_ahead=4$' $T/root/snes9x-ps5.ini" "... Left three times from 2: round to 4 frames"
+# g. rewind (rewind=1): L2 + Triangle held from flip 121 to 150 goes back a frame per flip (the picture at 150 is the one
+#    at 90); let go, the game goes on from there (160 is 100's); not heard while going back
+T=$(newroot t46g)
+python3 tests/make_test_rom.py "$T/root/roms/lag.sfc" lag >/dev/null
+printf 'rewind=1\n' >>"$T/root/snes9x-ps5.ini"
+TRI=1000
+rc=$(SNES9X_HOST_MIX_DUMP=$T/mix.raw run "$T" "0:0;121:$(printf %x $((0x$L2 | 0x$TRI)));151:0;220:$L3R3;222:0;232:$UP;234:0;240:$CROSS;242:0" "$(seq -s, 80 100),120,150,160" "$T/root/roms/lag.sfc")
+back=none
+for f in $(seq 80 100); do cmp -s "$T/dump/flip00150.ppm" "$T/dump/flip$(printf %05d $f).ppm" && back=$f; done
+fwd=none
+for f in $(seq 80 100); do cmp -s "$T/dump/flip00160.ppm" "$T/dump/flip$(printf %05d $f).ppm" && fwd=$f; done
+expect "[ $rc = 0 ] && grep -q 'rewind on: state [0-9]* bytes' $T/root/logs/boot.log" "rewind=1: the game's state kept from the first frame"
+expect "[ \"$back\" != none ] && [ \$(( 120 - $back )) -ge 28 ] && [ \$(( 120 - $back )) -le 31 ]" "30 flips with Rewind held went back 30 frames (the picture at 150 is the one at $back)"
+expect "[ \"$fwd\" != none ] && [ \$(( $fwd - $back )) = 10 ]" "... let go, the game goes on from there (the picture at 160 is the one at $fwd)"
+expect "! cmp -s $T/dump/flip00150.ppm $T/dump/flip00120.ppm" "... and the picture did change"
+expect "! grep -q 'runtime error\|AddressSanitizer' $T/out.txt" "no sanitizer reports"
+# f. 4:3 integer height (aspect=4): 4x the lines (896), 4:3 of them wide (1194 at x 363)
+T=$(newroot t46f)
+python3 tests/make_test_rom.py "$T/root/roms/test.sfc" ntsc >/dev/null
+printf 'aspect=4\n' >>"$T/root/snes9x-ps5.ini"
+rc=$(run "$T" "0:0;60:$L3R3;62:0;72:$UP;74:0;80:$CROSS;82:0" "50" "$T/root/roms/test.sfc")
+expect "[ $rc = 0 ] && grep -q '\[video\] picture 256x224, 4:3 integer height[^>]*-> 363,92 1194x896' $T/root/logs/boot.log" "4:3 integer height: the picture at 363,92, 1194x896"
+expect "$CHECK $T/dump/flip00050.ppm 361 540 0 0 0 >/dev/null && $CHECK $T/dump/flip00050.ppm 365 540 255 0 0 >/dev/null && $CHECK $T/dump/flip00050.ppm 1554 540 255 0 0 >/dev/null && $CHECK $T/dump/flip00050.ppm 1558 540 0 0 0 >/dev/null" "... black left of x 363 and from x 1557, the picture between"
+expect "$CHECK $T/dump/flip00050.ppm 960 90 0 0 0 >/dev/null && $CHECK $T/dump/flip00050.ppm 960 94 255 0 0 >/dev/null && $CHECK $T/dump/flip00050.ppm 960 986 255 0 0 >/dev/null && $CHECK $T/dump/flip00050.ppm 960 989 0 0 0 >/dev/null" "... black above y 92 and from y 988, the picture between"
+
 echo
 echo "passed $PASS, failed $FAIL  (work dir $WORK)"
 [ $FAIL = 0 ]

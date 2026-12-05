@@ -43,6 +43,9 @@ enum class Aspect : int
 	PixelPerfect, // 8:7 square pixels at full height
 	Integer, // largest whole multiple that fits (4x: 1024x896)
 	Stretch, // 1920x1080
+	// 2.13 (jgenesis's per-axis scaling): 4:3 with whole lines: the height the largest whole multiple of the picture's
+	// lines (4x: 896), the width 4:3 of it (1194): even lines, a CRT's shape. Last, so a saved setting keeps its meaning.
+	IntegerHeight,
 	Count
 };
 const char* AspectName(Aspect a);

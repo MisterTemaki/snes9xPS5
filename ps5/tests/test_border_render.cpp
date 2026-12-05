@@ -77,7 +77,7 @@ static void TestComputeRect()
 	// no border: the same numbers as before, for every picture size the core makes
 	const int sizes[][2] = {{256, 224}, {256, 239}, {512, 224}, {512, 448}, {512, 478}, {256, 192}, {512, 239}};
 	for (const auto& sz : sizes)
-		for (int a = 0; a < int(Aspect::Count); a++)
+		for (int a = 0; a <= int(Aspect::Stretch); a++) // the modes before borders existed (2.13's integer height below)
 		{
 			const Rect now = ComputeRect(sz[0], sz[1], Aspect(a), kScreen), old = OldComputeRect(sz[0], sz[1], Aspect(a));
 			if (!Same(now, old))
@@ -89,6 +89,20 @@ static void TestComputeRect()
 	CHECK_RECT(ComputeRect(256, 224, Aspect::PixelPerfect, kScreen), 343, 0, 1234, 1080);
 	CHECK_RECT(ComputeRect(256, 224, Aspect::Integer, kScreen), 448, 92, 1024, 896);
 	CHECK_RECT(ComputeRect(256, 224, Aspect::Stretch, kScreen), 0, 0, 1920, 1080);
+	// 2.13: 4:3 integer height: 4x the lines (896), 4:3 of them wide (1194); 239 lines: 4x is 956; 448 and 478 interlaced
+	// lines count as 224 and 239; a hi-res picture is as wide as its low-res one
+	CHECK_RECT(ComputeRect(256, 224, Aspect::IntegerHeight, kScreen), 363, 92, 1194, 896);
+	CHECK_RECT(ComputeRect(512, 448, Aspect::IntegerHeight, kScreen), 363, 92, 1194, 896);
+	CHECK_RECT(ComputeRect(512, 224, Aspect::IntegerHeight, kScreen), 363, 92, 1194, 896);
+	CHECK_RECT(ComputeRect(256, 239, Aspect::IntegerHeight, kScreen), 323, 62, 1274, 956);
+	CHECK_RECT(ComputeRect(512, 478, Aspect::IntegerHeight, kScreen), 323, 62, 1274, 956);
+	CHECK_RECT(ComputeRect(256, 192, Aspect::IntegerHeight, kScreen), 320, 60, 1280, 960); // 192 lines: 5x fits
+	// ... in the window it cuts the art to (IntegerHeightOpening): the picture fills it, a 239-line one too (at 4:3)
+	const Rect win_ih = {363, 92, 1194, 896};
+	CHECK_RECT(ComputeRect(256, 224, Aspect::IntegerHeight, win_ih), 363, 92, 1194, 896);
+	CHECK_RECT(ComputeRect(256, 239, Aspect::IntegerHeight, win_ih), 363, 92, 1194, 896);
+	// ... a window too low for one whole multiple: plain 4:3
+	CHECK_RECT(ComputeRect(256, 224, Aspect::IntegerHeight, Rect{0, 0, 300, 200}), 17, 0, 266, 200);
 
 	// the window of the Bezel Project's SNES art (1398x1038 at 261,21): 1.347 is within 3% of 4:3, so 4:3 fills it
 	const Rect win = {261, 21, 1398, 1038};

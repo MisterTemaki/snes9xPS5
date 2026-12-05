@@ -41,6 +41,7 @@
 #include "fscompat.h"
 #include "gfx.h"
 #include "memmap.h"
+#include "msu1.h"
 #include "ppu.h"
 #include "snapshot.h"
 
@@ -54,6 +55,7 @@
 #include <zlib.h>
 
 #include <cstdarg>
+#include <deque>
 #include <cstdlib>
 #include <fstream>
 #include <map>
@@ -175,6 +177,35 @@ struct NetState
 	uint64_t waits = 0;           // frames shown again (a pad late, someone paused, the state on its way)
 };
 NetState g_net;
+
+// ---- 2.13: run-ahead (RunAhead) ---------------------------------------------------------------------------------
+struct Ahead
+{
+	bool hide = false;    // the frame running isn't shown (S9xDeinitUpdate)
+	bool mute = false;    // ... nor heard: its samples are taken out of the buffers after it (S9xSyncSpeed, S9xSetSamplesEnd)
+	uint32 size = 0;      // this game's state size, once its state was found to come back exactly (0: not checked yet)
+	bool off = false;     // off for this game: its state doesn't come back exactly, or the frames take too long
+	netplay::State state; // kept from frame to frame: no allocation per frame
+	double cost = 0;      // how long a frame takes with run-ahead (seconds), averaged, the wait for the screen left out
+	double presenting = 0; // time spent showing frames (S9xDeinitUpdate), added up
+	uint32_t timed = 0;   // frames timed since the game started or the setting changed
+	int frames = 0;       // the setting those frames ran with
+};
+Ahead g_ahead;
+
+// ---- 2.13: rewind (RewindPush, RewindStep) ------------------------------------------------------------------------
+struct Rewind
+{
+	netplay::State cur;                    // the game's state before the last frame that ran, whole
+	std::deque<std::vector<uint8_t>> back; // each: the state before the one after it, as the bytes that differ (packed)
+	size_t bytes = 0;                      // back's total
+	uint32 size = 0;                       // this game's state size (0: not set up yet)
+	bool active = false;                   // this frame goes back: not heard (S9xSyncSpeed)
+	bool failed = false;                   // the state couldn't be kept (out of memory...): off for this game
+	netplay::State next;                   // the state being kept, and the packing's room (no allocation per frame)
+	std::vector<uint8_t> packed;
+};
+Rewind g_rewind;
 
 // A checksum of a Snes9x state's game bytes: the snapshot's "#!s9xsnp:NNNN" line, then its blocks ("XXX:nnnnnn:" and
 // the data; a size over 999999 is packed into the digits' bytes: snapshot.cpp, FreezeBlock), without the screenshot
@@ -578,17 +609,23 @@ std::string StatePath(int slot)
 // the track a few bytes apart from the others).
 constexpr size_t kNetTail = 8;
 
-bool NetSave(netplay::State& out)
+// 2.13: also run-ahead's, with its own size (a vector of the same size isn't allocated again)
+bool QuickSave(netplay::State& out, uint32 size)
 {
-	if (!g_net.state_size)
+	if (!size)
 		return false;
-	out.resize(size_t(g_net.state_size) + kNetTail);
-	if (!S9xFreezeGameMem(out.data(), g_net.state_size))
+	out.resize(size_t(size) + kNetTail);
+	if (!S9xFreezeGameMem(out.data(), size))
 		return false;
 	const uint64_t pf = uint64_t(partial_frames);
 	for (size_t i = 0; i < kNetTail; i++)
-		out[g_net.state_size + i] = uint8_t(pf >> (8 * i));
+		out[size + i] = uint8_t(pf >> (8 * i));
 	return true;
+}
+
+bool NetSave(netplay::State& out)
+{
+	return QuickSave(out, g_net.state_size);
 }
 
 // rollback: a frame run again, loaded the quick way (no whole reset first, as RetroArch's Snes9x does for netplay and
@@ -719,8 +756,8 @@ bool8 S9xInitUpdate()
 
 bool8 S9xDeinitUpdate(int width, int height)
 {
-	if (g_net.replay)
-		return TRUE; // 2.12: a frame run again (netplay's rollback): not shown
+	if (g_net.replay || g_ahead.hide)
+		return TRUE; // 2.12: a frame run again (netplay's rollback): not shown; 2.13: nor one run-ahead keeps out of sight
 	const fe::Settings& cfg = fe::Config();
 	const ps5video::Rect r = ps5video::DrawSnes(GFX.Screen, GFX.Pitch, width, height,
 		ps5video::Aspect(cfg.aspect), cfg.scanlines, cfg.shader, cfg.smooth);
@@ -735,7 +772,9 @@ bool8 S9xDeinitUpdate(int width, int height)
 			size_t(width) * 2);
 
 	const bool wait_vsync = !g.fast_forward && !IsPal();
+	const double before = Now();
 	ps5video::Present(r.x, r.y, r.w, r.h, wait_vsync);
+	g_ahead.presenting += Now() - before; // 2.13: run-ahead's timing leaves the wait for the screen out
 	return TRUE;
 }
 
@@ -746,6 +785,14 @@ bool8 S9xContinueUpdate(int width, int height)
 
 void S9xSyncSpeed()
 {
+	if (g_rewind.active)
+	{
+		S9xClearSamples(); // 2.13: a frame shown going back isn't heard
+		return;
+	}
+	if (g_ahead.mute)
+		return; // 2.13: a frame run ahead: its samples stay in the buffers until RunAhead takes them out (no clear: the
+				// frame before's are there too)
 	if (Settings.Mute || g.fast_forward || g_net.replay) // 2.12: a frame run again isn't heard either
 	{
 		S9xClearSamples();
@@ -757,6 +804,18 @@ void S9xSyncSpeed()
 	if (int(g.mix.size()) < samples)
 		g.mix.resize(samples);
 	S9xMixSamples(reinterpret_cast<uint8*>(g.mix.data()), samples);
+#ifndef __PROSPERO__
+	// the host tests (2.13): every sample mixed, in order, to a file, at a fixed rate (the rate control follows the output's
+	// timing, which isn't the same from run to run): two runs of the same game give the same file
+	static FILE* mix_dump = getenv("SNES9X_HOST_MIX_DUMP") ? fopen(getenv("SNES9X_HOST_MIX_DUMP"), "wb") : nullptr;
+	if (mix_dump)
+	{
+		fwrite(g.mix.data(), sizeof(int16_t), size_t(samples), mix_dump);
+		fflush(mix_dump);
+		ps5audio::Push(g.mix.data(), samples / 2);
+		return;
+	}
+#endif
 	ps5audio::Push(g.mix.data(), samples / 2);
 	S9xUpdateDynamicRate(ps5audio::Free(), ps5audio::kCapacity);
 }
@@ -1081,6 +1140,8 @@ bool LoadGame(const std::string& path)
 
 	g.loaded = true;
 	g_net.restore_failed = false; // 2.12: a game opened again: its battery save is its own
+	g_ahead = Ahead(); // 2.13: run-ahead checks the new game's state at its first frame
+	g_rewind = Rewind(); // ... and rewind starts with nothing kept
 	g.frame = 0;
 	g.fast_forward = false;
 	g.quit = false;
@@ -1118,6 +1179,8 @@ void CloseGame()
 		SaveCheats();
 	g.loaded = false;
 	g.rom_path.clear();
+	g_ahead = Ahead(); // 2.13: the state kept for run-ahead freed
+	g_rewind = Rewind(); // ... and rewind's
 	fe::border::Release();
 	netfs_set_realtime(false);
 	netfs_end_game();
@@ -1529,6 +1592,305 @@ static FrameResult NetFrame(const netplay::Pad* local)
 	return g.quit ? FrameResult::Quit : FrameResult::Continue;
 }
 
+// ---- 2.13: run-ahead ----------------------------------------------------------------------------------------------
+// RetroArch's Run-Ahead, its single-instance way: the frame the game is on runs heard and not shown, its state is kept,
+// the next n frames run with the same buttons, not heard, the last one shown, and the state comes back. A game that
+// answers a button a frame or two late shows the answer at once. The frame the game is on stays the game's own: its state
+// comes back exactly (checked once per game: a game whose state doesn't goes without run-ahead), RetroAchievements looks
+// at it alone (RunFrame, after this), its battery-save flag is the one it set, and the samples of the frames run ahead are
+// taken out of the buffers (the MSU-1 track isn't read in them at all: msu1.cpp, S9xMSU1AheadFrames).
+namespace
+{
+struct ScopedFlag // on for a scope: a throw from the core doesn't leave a frame unseen or unheard
+{
+	bool& flag;
+	bool was;
+	ScopedFlag(bool& f, bool on) : flag(f), was(f) { flag = on; }
+	~ScopedFlag() { flag = was; }
+};
+
+struct ScreenshotsOff // a state's picture isn't the game, and copying it every frame would cost for nothing
+{
+	bool8 was = Settings.SnapshotScreenshots;
+	ScreenshotsOff() { Settings.SnapshotScreenshots = FALSE; }
+	~ScreenshotsOff() { Settings.SnapshotScreenshots = was; }
+};
+
+struct MsuAhead
+{
+	MsuAhead() { S9xMSU1AheadFrames = TRUE; }
+	~MsuAhead() { S9xMSU1AheadFrames = FALSE; }
+};
+
+void AheadOff(const char* english, const char* log_detail)
+{
+	g_ahead.off = true;
+	netplay::State().swap(g_ahead.state);
+	OrbisLog("[emu] run-ahead: off for this game (%s)", log_detail);
+	Osd("%s", fe::T(english));
+}
+
+// The state checked once per game, as netplay's check before a session: saved, loaded the quick way, saved again, the same.
+bool AheadReady()
+{
+	if (g_ahead.off)
+		return false;
+	if (g_ahead.size)
+		return true;
+	ScreenshotsOff shots;
+	uint32 size = 0;
+	bool same = false;
+	try
+	{
+		size = S9xFreezeSize();
+		netplay::State again;
+		same = size && size + kNetTail <= netplay::kMaxState && QuickSave(g_ahead.state, size) &&
+			NetLoad(g_ahead.state, true) && QuickSave(again, size) && StateHash(again) == StateHash(g_ahead.state);
+	}
+	catch (const std::bad_alloc&)
+	{
+		same = false;
+	}
+#ifndef __PROSPERO__
+	if (getenv("SNES9X_HOST_AHEAD_INEXACT")) // the host tests: a game whose state doesn't come back exactly
+		same = false;
+#endif
+	if (!same)
+	{
+		AheadOff("Run-ahead: off for this game (its state does not come back exactly)", "its state does not come back exactly");
+		return false;
+	}
+	g_ahead.size = size;
+	OrbisLog("[emu] run-ahead ready: state %u bytes", unsigned(size));
+	return true;
+}
+
+// The longest a frame may take with run-ahead before it is turned off for the game: 3/4 of a frame, the rest for showing
+// it, RetroAchievements and the sound.
+double AheadBudget()
+{
+#ifndef __PROSPERO__
+	if (const char* ms = getenv("SNES9X_HOST_AHEAD_BUDGET_MS")) // the host tests: a game too slow for it
+		return atof(ms) / 1000.0;
+#endif
+	return (IsPal() ? 1.0 / 50 : 1.0 / 60) * 0.75;
+}
+
+// False when run-ahead is off for this game (nothing ran: RunFrame runs the frame as usual).
+bool RunAhead(int n)
+{
+	if (!AheadReady())
+		return false;
+	if (g_ahead.frames != n)
+	{
+		g_ahead.frames = n;
+		g_ahead.timed = 0;
+	}
+	const double start = Now();
+	g_ahead.presenting = 0;
+	{
+		ScopedFlag hide(g_ahead.hide, true);
+		S9xMainLoop(); // the frame the game is on: heard, not shown
+	}
+	const bool8 sram_modified = CPU.SRAMModified;
+	const uint32 sram_timer = CPU.AutoSaveTimer;
+	bool saved;
+	{
+		ScreenshotsOff shots;
+		saved = QuickSave(g_ahead.state, g_ahead.size);
+	}
+	if (!saved) // its size was checked: not expected; the frame is shown as it is
+	{
+		AheadOff("Run-ahead: off for this game (its state does not come back exactly)", "its state could not be saved");
+		S9xDeinitUpdate(IPPU.RenderedScreenWidth, IPPU.RenderedScreenHeight);
+		return true;
+	}
+	int spc_end = 0, msu_end = 0;
+	S9xGetSamplesEnd(&spc_end, &msu_end);
+	auto back = [&] {
+		const bool ok = NetLoad(g_ahead.state, true);
+		S9xSetSamplesEnd(spc_end, msu_end);
+		CPU.SRAMModified = sram_modified;
+		CPU.AutoSaveTimer = sram_timer;
+		return ok;
+	};
+	try
+	{
+		ScopedFlag mute(g_ahead.mute, true);
+		MsuAhead msu;
+		for (int i = 0; i < n; i++)
+		{
+			ScopedFlag hide(g_ahead.hide, i < n - 1);
+			IPPU.RenderThisFrame = i == n - 1; // only the frame shown is drawn
+			S9xMainLoop();
+		}
+	}
+	catch (...)
+	{
+		back();
+		throw;
+	}
+	if (!back())
+	{
+		AheadOff("Run-ahead: off for this game (its state does not come back exactly)", "its state could not be loaded back");
+		return true;
+	}
+	const double took = Now() - start - g_ahead.presenting;
+	g_ahead.cost = g_ahead.timed ? g_ahead.cost * 0.95 + took * 0.05 : took;
+	if (++g_ahead.timed >= 120 && g_ahead.cost > AheadBudget())
+	{
+		char detail[96];
+		snprintf(detail, sizeof(detail), "too slow: %.1f ms a frame with %d frame(s) ahead", g_ahead.cost * 1000, n);
+		AheadOff("Run-ahead: off for this game (too slow with it)", detail);
+	}
+	return true;
+}
+
+// ---- 2.13: rewind -------------------------------------------------------------------------------------------------
+// bsnes's and RetroArch's rewind: while it is on, the game's state is kept before every frame -- the last one whole, each
+// one before it as the bytes where it differs from the one after it (runs of equal bytes packed away) -- up to kRewindBytes
+// (a minute or more of most games); holding the Rewind shortcut goes back a frame for every frame shown, not heard. Not in
+// RetroAchievements' hardcore mode (it forbids it) or during netplay.
+constexpr size_t kRewindBytes = 64u << 20;
+constexpr size_t kRewindFrames = 60 * 60 * 10; // and not more than ten minutes back
+
+void PutVarint(std::vector<uint8_t>& out, size_t v)
+{
+	while (v >= 0x80)
+	{
+		out.push_back(uint8_t(v | 0x80));
+		v >>= 7;
+	}
+	out.push_back(uint8_t(v));
+}
+
+bool GetVarint(const std::vector<uint8_t>& in, size_t& pos, size_t& v)
+{
+	v = 0;
+	for (int shift = 0; pos < in.size() && shift < 64; shift += 7)
+	{
+		const uint8_t b = in[pos++];
+		v |= size_t(b & 0x7F) << shift;
+		if (!(b & 0x80))
+			return true;
+	}
+	return false;
+}
+
+// a XOR b, as pairs of (equal bytes to skip, bytes that differ and their XOR); a run of fewer than 8 equal bytes inside a
+// changed stretch stays in it (a pair costs 2 bytes or more)
+void PackDelta(const uint8_t* a, const uint8_t* b, size_t n, std::vector<uint8_t>& out)
+{
+	out.clear();
+	size_t i = 0;
+	while (i < n)
+	{
+		size_t z = i;
+		while (z < n && a[z] == b[z])
+			z++;
+		size_t last = z, j = z;
+		while (j < n && j - last < 8)
+		{
+			if (a[j] != b[j])
+				last = j;
+			j++;
+		}
+		const size_t end = z < n ? last + 1 : n;
+		PutVarint(out, z - i);
+		PutVarint(out, end - z);
+		for (size_t k = z; k < end; k++)
+			out.push_back(uint8_t(a[k] ^ b[k]));
+		i = end;
+	}
+}
+
+bool ApplyDelta(const std::vector<uint8_t>& d, uint8_t* buf, size_t n)
+{
+	size_t p = 0, at = 0;
+	while (p < d.size())
+	{
+		size_t skip, len;
+		if (!GetVarint(d, p, skip) || !GetVarint(d, p, len) || skip > n - at || len > n - at - skip || len > d.size() - p)
+			return false;
+		at += skip;
+		for (size_t k = 0; k < len; k++)
+			buf[at + k] ^= d[p + k];
+		at += len;
+		p += len;
+	}
+	return true;
+}
+
+void RewindClear()
+{
+	netplay::State().swap(g_rewind.cur);
+	std::deque<std::vector<uint8_t>>().swap(g_rewind.back);
+	g_rewind.bytes = 0;
+}
+
+bool RewindAllowed()
+{
+	return fe::Config().rewind && !g_rewind.failed && !ra::HardcoreActive() && !g_net.armed;
+}
+
+// Before a frame runs: the game's state now kept (the one before it packed against it).
+void RewindPush()
+{
+	try
+	{
+		ScreenshotsOff shots;
+		if (!g_rewind.size)
+		{
+			g_rewind.size = S9xFreezeSize();
+			if (!g_rewind.size || g_rewind.size + kNetTail > netplay::kMaxState)
+				throw std::bad_alloc();
+			OrbisLog("[emu] rewind on: state %u bytes", unsigned(g_rewind.size));
+		}
+		if (!QuickSave(g_rewind.next, g_rewind.size))
+			throw std::bad_alloc();
+		if (g_rewind.cur.size() == g_rewind.next.size())
+		{
+			PackDelta(g_rewind.cur.data(), g_rewind.next.data(), g_rewind.cur.size(), g_rewind.packed);
+			g_rewind.back.emplace_back(g_rewind.packed.begin(), g_rewind.packed.end());
+			g_rewind.bytes += g_rewind.back.back().size();
+			while (!g_rewind.back.empty() && (g_rewind.bytes > kRewindBytes || g_rewind.back.size() > kRewindFrames))
+			{
+				g_rewind.bytes -= g_rewind.back.front().size();
+				g_rewind.back.pop_front(); // the oldest frame forgotten
+			}
+		}
+		g_rewind.cur.swap(g_rewind.next);
+	}
+	catch (const std::bad_alloc&)
+	{
+		g_rewind.failed = true;
+		g_rewind.size = 0;
+		RewindClear();
+		OrbisLog("[emu] rewind: the game's state can't be kept (out of memory or too large): off for this game");
+	}
+}
+
+// The Rewind shortcut held: the state before the frame before loaded (the frame then runs, shown, not heard). With
+// nothing older kept the oldest one is loaded again (the picture stays there).
+void RewindStep()
+{
+	if (g_rewind.cur.empty())
+		return;
+	if (!g_rewind.back.empty())
+	{
+		if (!ApplyDelta(g_rewind.back.back(), g_rewind.cur.data(), g_rewind.cur.size()))
+		{
+			OrbisLog("[emu] rewind: a kept frame doesn't fit the state: nothing older");
+			RewindClear();
+			return;
+		}
+		g_rewind.bytes -= g_rewind.back.back().size();
+		g_rewind.back.pop_back();
+	}
+	NetLoad(g_rewind.cur, true);
+}
+} // namespace
+
 FrameResult RunFrame()
 {
 	if (!g.loaded)
@@ -1613,6 +1975,8 @@ FrameResult RunFrame()
 				b &= ~fe::shortcuts::kChoices[bindings.shortcut_list].buttons;
 			if (fe::shortcuts::Held(physical, bindings.shortcut_cheats))
 				b &= ~fe::shortcuts::kChoices[bindings.shortcut_cheats].buttons;
+			if (fe::shortcuts::Held(physical, bindings.shortcut_rewind)) // 2.13
+				b &= ~fe::shortcuts::kChoices[bindings.shortcut_rewind].buttons;
 		}
 		if (g_net.armed)
 		{
@@ -1631,7 +1995,28 @@ FrameResult RunFrame()
 		return NetFrame(net_pads);
 
 	IPPU.RenderThisFrame = !g.fast_forward || (g.frame % 4) == 0;
-	S9xMainLoop();
+	// 2.13: rewind: the Rewind shortcut held goes back a frame; else the state before this frame is kept
+	const bool rewinding = RewindAllowed() && !g_rewind.cur.empty() && fe::shortcuts::Held(physical, bindings.shortcut_rewind);
+	if (rewinding)
+	{
+		RewindStep();
+		IPPU.RenderThisFrame = TRUE;
+	}
+	else if (RewindAllowed())
+		RewindPush();
+	else if (g_rewind.size)
+	{
+		g_rewind.size = 0; // turned off (or hardcore came, or netplay): what was kept is let go
+		RewindClear();
+	}
+	// 2.13: run-ahead (not while fast forwarding: frames are dropped then anyway; not going back)
+	const int ahead = g.fast_forward || rewinding ? 0 : cfg.run_ahead;
+	const bool ran_ahead = ahead > 0 && RunAhead(ahead);
+	if (!ran_ahead)
+	{
+		ScopedFlag back(g_rewind.active, rewinding);
+		S9xMainLoop();
+	}
 	// 2.11: every emulated frame, drawn or not (fast forward), goes through RetroAchievements; then the answers that came
 	ra::Frame();
 	ra::Pump();
@@ -1749,6 +2134,7 @@ static bool NetStart(bool host, const std::string& address, uint16_t port, int p
 		return false;
 	}
 	g_net.armed = true;
+	g_rewind = Rewind(); // 2.13: nothing to go back to from a session (and nothing kept during it)
 	g_net.host = host;
 	g_net.local = players;
 	g_net.event = Net().GetStatus().event;

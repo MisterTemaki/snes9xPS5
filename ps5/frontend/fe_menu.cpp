@@ -161,6 +161,8 @@ enum SettingRow
 	S_AUDIO,
 	S_TRANSPARENCY,
 	S_SUPERFX,
+	S_RUNAHEAD, // 2.13
+	S_REWIND,   // 2.13
 	S_COVERS,
 	S_LANGUAGE,
 	S_DEBUGLOGS,
@@ -287,6 +289,8 @@ std::string SettingLabel(int s)
 		case S_AUDIO: return T("Sound");
 		case S_TRANSPARENCY: return T("Transparency");
 		case S_SUPERFX: return T("Super FX clock");
+		case S_RUNAHEAD: return T("Run-ahead");
+		case S_REWIND: return T("Rewind");
 		case S_COVERS: return T("Download covers");
 		case S_LANGUAGE: return T("Language");
 		case S_DEBUGLOGS: return T("Debug logs");
@@ -314,6 +318,16 @@ std::string SettingValue(int s)
 				return T("100% (hardcore mode)"); // 2.11 review: no underclock (a slow motion) in hardcore
 			snprintf(buf, sizeof(buf), "%d%%", c.superfx_clock);
 			return buf;
+		case S_RUNAHEAD:
+			if (c.run_ahead > 0 && emu::NetplayActive())
+				return T("Off during netplay"); // every console runs the same frames
+			return c.run_ahead <= 0 ? T("Off") : c.run_ahead == 1 ? T("1 frame") : Fmt(T("%d frames"), c.run_ahead);
+		case S_REWIND:
+			if (c.rewind && ra::HardcoreActive())
+				return T("Off in hardcore mode"); // RetroAchievements forbids it
+			if (c.rewind && emu::NetplayActive())
+				return T("Off during netplay");
+			return c.rewind ? Fmt(T("On (%s)"), T(shortcuts::Label(c.shortcut_rewind))) : std::string(T("Off"));
 		case S_COVERS: return YesNo(c.covers_download);
 		case S_LANGUAGE: return LanguageName(c.language);
 		case S_DEBUGLOGS: return YesNo(c.debug_logs);
@@ -345,6 +359,8 @@ void ChangeSetting(int s, int dir)
 				c.transparency = !c.transparency;
 			break;
 		case S_COVERS: c.covers_download = !c.covers_download; break;
+		case S_RUNAHEAD: c.run_ahead = (c.run_ahead + dir + 5) % 5; break;
+		case S_REWIND: c.rewind = !c.rewind; break;
 		case S_LANGUAGE:
 		{
 			const int nl = int(Language::Count);
@@ -1184,11 +1200,13 @@ void ShortcutMenu()
 	for (;;)
 	{
 		Settings& cfg = Config();
-		int* items[] = {&cfg.shortcut_pause, &cfg.shortcut_list, &cfg.shortcut_cheats};
+		int* items[] = {&cfg.shortcut_pause, &cfg.shortcut_list, &cfg.shortcut_cheats, &cfg.shortcut_rewind};
+		constexpr int kItems = 4;
 		std::vector<Row> rows = {
 			{T("Pause menu"), T(shortcuts::Label(*items[0]))},
 			{T("Return to game shelf"), T(shortcuts::Label(*items[1]))},
 			{T("Cheat manager"), T(shortcuts::Label(*items[2]))},
+			{T("Rewind (hold)"), T(shortcuts::Label(*items[3]))}, // 2.13
 			{T("Back"), ""}
 		};
 		Header(T("Controller shortcuts"));
@@ -1196,10 +1214,10 @@ void ShortcutMenu()
 		Footer(T("Left / Right: Reassign     Cross: Next option     Circle: Back"));
 		Present();
 		const Nav n = nav.Read();
-		if (n.back || n.options || (n.ok && sel == 3)) { cfg.Save(); return; }
-		if (n.up) sel = (sel + 3) % 4;
-		if (n.down) sel = (sel + 1) % 4;
-		if (sel < 3 && (n.left || n.right || n.ok))
+		if (n.back || n.options || (n.ok && sel == kItems)) { cfg.Save(); return; }
+		if (n.up) sel = (sel + kItems) % (kItems + 1);
+		if (n.down) sel = (sel + 1) % (kItems + 1);
+		if (sel < kItems && (n.left || n.right || n.ok))
 		{
 			// Never let two actions share a chord; skip existing bindings.
 			const int dir = n.left ? -1 : 1;
@@ -1207,7 +1225,10 @@ void ShortcutMenu()
 			{
 				const int proposed = (*items[sel] + dir + shortcuts::kCount) % shortcuts::kCount;
 				*items[sel] = proposed;
-				if (proposed != *items[(sel + 1) % 3] && proposed != *items[(sel + 2) % 3])
+				bool taken = false;
+				for (int k = 1; k < kItems; k++)
+					taken = taken || proposed == *items[(sel + k) % kItems];
+				if (!taken)
 					break;
 			}
 			cfg.Save();

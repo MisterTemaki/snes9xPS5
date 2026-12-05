@@ -3,6 +3,7 @@
 
 #include "fe_settings.h"
 #include "fe_shortcuts.h"
+#include "ProsperoVideo.h"
 
 #include "OrbisPaths.h"
 
@@ -55,7 +56,7 @@ void Settings::Load()
 		if (key == "shader")
 			shader = Clamp(atoi(val), 0, kShaderCount - 1);
 		else if (key == "aspect")
-			aspect = Clamp(atoi(val), 0, 3);
+			aspect = Clamp(atoi(val), 0, int(ps5video::Aspect::Count) - 1);
 		else if (key == "border")
 			border = Clamp(atoi(val), 0, 2);
 		else if (key == "border_download")
@@ -76,10 +77,16 @@ void Settings::Load()
 			shortcut_list = Clamp(atoi(val), 0, shortcuts::kCount - 1);
 		else if (key == "shortcut_cheats")
 			shortcut_cheats = Clamp(atoi(val), 0, shortcuts::kCount - 1);
+		else if (key == "shortcut_rewind")
+			shortcut_rewind = Clamp(atoi(val), 0, shortcuts::kCount - 1);
 		else if (key == "transparency")
 			transparency = atoi(val) != 0;
 		else if (key == "superfx_clock")
 			superfx_clock = Clamp(atoi(val), 50, 400);
+		else if (key == "run_ahead")
+			run_ahead = Clamp(atoi(val), 0, 4);
+		else if (key == "rewind")
+			rewind = atoi(val) != 0;
 		else if (key == "covers_download")
 			covers_download = atoi(val) != 0;
 		else if (key == "debug_logs")
@@ -109,6 +116,10 @@ void Settings::Load()
 		shortcut_list = 3;
 		shortcut_cheats = 1;
 	}
+	// 2.13: Rewind came after the others: on a chord one of them has, the first chord none of them has
+	for (int i = 0; i < shortcuts::kCount &&
+		 (shortcut_rewind == shortcut_pause || shortcut_rewind == shortcut_list || shortcut_rewind == shortcut_cheats); i++)
+		shortcut_rewind = i;
 	OrbisLog("[settings] loaded %s", IniPath().c_str());
 }
 
@@ -134,8 +145,11 @@ void Settings::Save() const
 	fprintf(f, "shortcut_pause=%d\n", shortcut_pause);
 	fprintf(f, "shortcut_list=%d\n", shortcut_list);
 	fprintf(f, "shortcut_cheats=%d\n", shortcut_cheats);
+	fprintf(f, "shortcut_rewind=%d\n", shortcut_rewind);
 	fprintf(f, "transparency=%d\n", transparency ? 1 : 0);
 	fprintf(f, "superfx_clock=%d\n", superfx_clock);
+	fprintf(f, "run_ahead=%d\n", run_ahead);
+	fprintf(f, "rewind=%d\n", rewind ? 1 : 0);
 	fprintf(f, "covers_download=%d\n", covers_download ? 1 : 0);
 	fprintf(f, "debug_logs=%d\n", debug_logs ? 1 : 0);
 	fprintf(f, "language=%d\n", language);

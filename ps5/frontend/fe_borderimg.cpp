@@ -183,6 +183,19 @@ ps5video::Rect IntegerOpening(const ps5video::Rect& win)
 	return PlaceOpening(win, k * ps5video::kPictureW, k * ps5video::kPictureH);
 }
 
+ps5video::Rect IntegerHeightOpening(const ps5video::Rect& win)
+{
+	const ps5video::Rect r = FitOpening(win, 4, 3);
+	for (int k = r.h / ps5video::kPictureH; k >= 1; k--)
+	{
+		const int h = k * ps5video::kPictureH;
+		const int w = int((int64_t(h) * 4 + 1) / 3) & ~1;
+		if (w <= r.w)
+			return PlaceOpening(win, w, h);
+	}
+	return r; // no whole multiple fits: the 4:3 opening
+}
+
 namespace
 {
 // Fills the output rectangle the pieces cover (xp and yp are each in output order, without gaps) from 'in', bilinear.
@@ -286,6 +299,8 @@ bool FitToAspect(Image* img, ps5video::Rect* window, ps5video::Aspect aspect, st
 		to = FitOpening(*window, rw, rh);
 	else if (aspect == ps5video::Aspect::Integer)
 		to = IntegerOpening(*window);
+	else if (aspect == ps5video::Aspect::IntegerHeight)
+		to = IntegerHeightOpening(*window);
 	else
 		return true;
 	if (SameRect(to, *window))

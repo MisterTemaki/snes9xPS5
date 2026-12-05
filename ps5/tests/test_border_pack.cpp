@@ -466,6 +466,12 @@ void TestFit()
 	CHECK(SameRect(IntegerOpening(kWinB), Rect{427, 92, 1024, 896}), "an off-centre frame keeps its side margins in proportion (200 : 220 -> 427 : 469)");
 	CHECK(SameRect(IntegerOpening(Rect{480, 270, 480, 270}), Rect{555, 285, 256, 224}), "a window that only fits 1x gets 256x224");
 	CHECK(SameRect(IntegerOpening(Rect{0, 0, 1920, 1080}), Rect{448, 92, 1024, 896}), "a window that fills the screen is cut to 4x and centred");
+	// 2.13: 4:3 integer height: the 4:3 opening cut to whole lines (4x: 896 high, 1194 wide)
+	CHECK(SameRect(IntegerHeightOpening(kWinA), Rect{363, 92, 1194, 896}), "4:3 integer height: 1398x1038 becomes 1194x896, centred");
+	CHECK(SameRect(IntegerHeightOpening(Rect{0, 0, 1920, 1080}), Rect{363, 92, 1194, 896}), "... the whole screen too");
+	CHECK(SameRect(IntegerHeightOpening(Rect{480, 270, 480, 270}), Rect{541, 285, 298, 224}), "... a 16:9 window that fits 1x: 298x224");
+	CHECK(SameRect(IntegerHeightOpening(Rect{0, 0, 200, 150}), Rect{0, 0, 200, 150}), "... too small for 1x: the 4:3 opening");
+	CHECK(!OpeningRatio(ps5video::Aspect::IntegerHeight, &rw, &rh), "integer height has a size, not a shape");
 	CHECK(SameRect(IntegerOpening(kWinC), Rect{434, 92, 1024, 896}), "the height decides the multiple (kWinC: 960 / 224 = 4)");
 	// every window and shape ends up inside the surface, even, in shape (or untouched), and with margins that keep their proportions
 	bool sane = true;

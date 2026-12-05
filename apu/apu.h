@@ -39,6 +39,9 @@ void S9xSetSoundControl (uint8);
 void S9xSetSoundMute (bool8);
 void S9xLandSamples (void);
 void S9xClearSamples (void);
+// Snes9x PS5 2.13 (run-ahead): where the SPC's and the MSU-1's sample buffers end, and putting them back there
+void S9xGetSamplesEnd (int *spc_end, int *msu_end);
+void S9xSetSamplesEnd (int spc_end, int msu_end);
 bool8 S9xMixSamples (uint8 *, int);
 void S9xSetSamplesAvailableCallback (apu_callback, void *);
 void S9xUpdateDynamicRate (int empty = 1, int buffer_size = 2);

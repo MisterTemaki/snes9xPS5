@@ -14,9 +14,12 @@ own icon and background. The PS5 layer follows the layout of PS5SX2 (the PCSX2 p
 - `ps5/proto/native` builds and signs `eboot.bin`;
 - `ps5/installer` is the installer and helper payload.
 
-Everything outside `ps5/` is the original Snes9x source, unchanged, apart from this README (the original one is
-[README-Snes9x.md](README-Snes9x.md)) and, since 2.9, a `.7z` case in the ROM loader (`memmap.cpp`, `memmap.h`: the
-archive is unpacked by the port, `ps5/frontend/fe_7z.cpp`).
+Everything outside `ps5/` is the original Snes9x source (up to the official repository's commit 9a7ccd0 of
+2026-12-04), unchanged, apart from this README (the original one is [README-Snes9x.md](README-Snes9x.md)); since 2.9, a
+`.7z` case in the ROM loader (`memmap.cpp`, `memmap.h`: the archive is unpacked by the port, `ps5/frontend/fe_7z.cpp`);
+and since 2.13 what run-ahead needs from the core: MSU-1's files moved back instead of opened again on a quick load, no
+MSU-1 sample read in a frame run ahead (`msu1.cpp`, `msu1.h`), and where the sample buffers end (`apu/apu.cpp`,
+`apu/apu.h`).
 
 > **Status (2.12):** 2.6 runs on the console: the app opens from its icon, the shelf, the controller, video and sound
 > work, and games play. 2.10 was run on a PS5 before release: the shelf opened from its saved list (3,250 games on
@@ -55,9 +58,19 @@ written to PS5SX2's folders (`/data/PCSX2`, `/data/homebrew/PPSA99203`).
 
 ## Versions
 
-Every release carries its version in the file name: `Snes9xPS5-v2.12.elf` and `snes9x-ps5-v2.12-src.zip`
+Every release carries its version in the file name: `Snes9xPS5-v2.13.elf` and `snes9x-ps5-v2.13-src.zip`
 (`make dist`). When updating, replace the old ELF with the new one in your autoload or Payload Manager. In this
 README, "`Snes9xPS5.elf`" always means the current release's ELF.
+
+**2.13:** the best of bsnes and jgenesis, written for Snes9x PS5 (bsnes's code is GPL and isn't copied):
+- **Run-ahead** (Settings, Run-ahead: Off, 1 to 4 frames), as bsnes and RetroArch do it: a game that answers a button
+  a frame or two late shows the answer at once. See [Run-ahead and rewind](#run-ahead-and-rewind).
+- **Rewind** (Settings, Rewind; hold **L2 + Triangle** in the game), as bsnes has it: back a frame for every frame
+  shown, up to a minute or more.
+- **4:3 integer height** (Settings, Aspect ratio), jgenesis's per-axis scaling: the height a whole multiple of the
+  game's lines (4x: 896), the width 4:3 of it (1194), so every line is as tall as the next and scanlines are even.
+- The Snes9x core up to the official repository's latest changes (2026-12-04): a snapshot fix, a CPU fix, and the
+  PPU's.
 
 **2.12:** **Netplay**: up to four players on up to four PS5 consoles, as RetroArch's netplay does it: one console
 hosts, the others join it by IP address and port, and rollback keeps the game from waiting on the network. It is on
@@ -447,13 +460,35 @@ under the selected game.
 | L2 + Up / Down | save / load the state in the current slot |
 | L2 + Left / Right | change slot (0–9) |
 | hold R2 | fast forward |
+| hold L2 + Triangle | rewind, when Settings, Rewind is on (2.13) |
 
-The three shortcuts above are the defaults: Settings (or the pause menu), **Controller shortcuts**, sets each one to
-another combination (L2 + R3, R2 + L3, touchpad + OPTIONS, L1 + R1 + L3, L2 / R2 / OPTIONS / touchpad + Triangle,
-R3 + OPTIONS); two can't share one.
+The pause menu, cheat manager, game list and rewind combinations above are the defaults: Settings (or the pause menu),
+**Controller shortcuts**, sets each one to another combination (L2 + R3, R2 + L3, touchpad + OPTIONS, L1 + R1 + L3,
+L2 / R2 / OPTIONS / touchpad + Triangle, R3 + OPTIONS); two can't share one.
 
 Up to 4 controllers: players 2 to 4 are the other signed-in users. With 3 or 4 controllers the multitap is turned
 on in port 2. The light bar shows the player (blue, red, green, pink).
+
+## Run-ahead and rewind
+
+**Run-ahead** (Settings or the pause menu, Run-ahead: Off, 1, 2, 3 or 4 frames; `run_ahead=` in `snes9x-ps5.ini`).
+Most games answer a button a frame or two after it is pressed, on top of the TV's own delay. With run-ahead the app runs
+the frame the game is on (heard, not shown), keeps its state, runs the next frames with the same buttons (not heard),
+shows the last one and puts the state back: what you see is the game a few frames ahead, so the answer shows at once.
+Set it to the game's own delay (1 or 2 for most games): more frames than the game needs makes it look as if the game
+guesses. The game's own frames are untouched: the sound is the same sample for sample, MSU-1 tracks included, battery
+saves and RetroAchievements see only the frame the game is on, and a state you save is the game's. It is off:
+- during netplay (every console runs the same frames; the row says *Off during netplay*) and while fast forwarding;
+- for a game whose state doesn't come back exactly (checked when the game starts), with a message;
+- for a game too slow for it (a frame with run-ahead taking more than 3/4 of a frame for 2 seconds: a Super FX game with
+  a high clock and 4 frames, say), with a message. Fewer frames may be fine for that game.
+
+**Rewind** (Settings or the pause menu, Rewind: Off or On; `rewind=1`). While it is on, the game's state is kept before
+every frame (each as the bytes that changed from the frame after it, up to 64 MB: a minute or more of most games, at
+most ten minutes). Hold **L2 + Triangle** (or the combination set in Controller shortcuts) in the game: it goes back a
+frame for every frame shown, without sound; let go and the game goes on from there. It is off in RetroAchievements'
+hardcore mode (RetroAchievements forbids it) and during netplay; what was kept is let go when you turn it off, when a
+netplay session starts and when another game is opened.
 
 ## Cheats
 
@@ -524,7 +559,9 @@ Without an account nothing changes: the menus are 2.10's, and the app sends noth
   to PAL either; a game started with `snes9x.conf` forcing PAL (hardcore off) can't switch to hardcore until it is started
   again (the pause menu says so). Pausing many times in a row is limited, as
   RetroAchievements' library asks (pausing over and over would be a slow motion): "you can pause again in N s".
-- Fast forward (R2) stays: RetroAchievements allows it. Snes9x PS5 has no rewind, slow motion or frame advance.
+- Fast forward (R2) and run-ahead stay: RetroAchievements allows them (run-ahead changes none of the game's own frames).
+  **Rewind is off** in hardcore mode (Settings shows *Off in hardcore mode*). Snes9x PS5 has no slow motion or frame
+  advance.
 - **Turning hardcore on during a game resets the game** (RetroAchievements doesn't allow switching in the middle of a
   session). Turning it off is allowed at any time.
 - The restrictions apply only while the game has achievements or leaderboards: for an unknown game, a game without a set,
@@ -796,7 +833,8 @@ Use the server's IP address. Inside a user name, password or folder, write `& = 
 
 - 1920x1080 output through `libSceVideoOut`, flipping on vsync. With little video memory it falls back to
   1280x720.
-- Aspect ratio: **4:3** (default), **8:7** (square pixels), **integer scale** (4x, 1024x896) or **16:9**.
+- Aspect ratio: **4:3** (default), **8:7** (square pixels), **integer scale** (4x, 1024x896), **16:9**, or **4:3
+  integer height** (2.13: 4x the lines, 1194x896, so every line is 4 pixels tall).
 - A CRT shader on top (CRT Easymode style by default, see below); with the shader Off, optional plain scanlines and
   optional smoothing (bilinear filtering, Smooth picture; off by default, sharp pixels).
 - Sound through `libSceAudioOut` at 48 kHz, on its own thread.
@@ -817,13 +855,13 @@ The picture sits in a window of the art (a rounded glass, for the built-in one).
 | **Default frame** | `borders/default.png` if you put one there, else the built-in frame, for every game. |
 
 It is saved as `border=0`, `1` or `2` in `snes9x-ps5.ini`. Changing it in the pause menu applies when you resume. The
-border is Off until you have seen it on your console: how it looks at 1080p and 720p and what it costs a frame with the
-shaders have only been tested on the Linux host, not on a PS5.
+border is Off by default.
 
 **The window follows Aspect ratio.** Borders are drawn for a 4:3 picture, so the app refits the art until its window has the
 shape you picked, and the picture fills it: **4:3** as drawn; **8:7 (pixel perfect)** a narrower window; **Stretch 16:9** a
 wider window (the picture is about 1712x963 instead of 1920x1080, the frame stays); **Integer scale** a window exactly the
-whole-multiple picture, 4x = 1024x896, so there is no black around it. The art is not squeezed out of shape: the side art
+whole-multiple picture, 4x = 1024x896, so there is no black around it; **4:3 integer height** a 4:3 window cut to whole
+lines, 1194x896. The art is not squeezed out of shape: the side art
 is scaled up evenly and cropped to the height when its margin grows (the left side from the top, the right side from the
 bottom, where covers keep their logos), and cut to its outer part when it shrinks; the 24 pixels along the window and the
 corners of the window stay as drawn, and only the thin top and bottom rims stretch. A 239-line (PAL) picture fills the height
@@ -904,7 +942,7 @@ addresses. That block points to the exact line of code that failed.
 ## Known limitations
 
 - The PS and Create buttons are not reported by `scePadReadState`, so Select is on the touchpad.
-- No rewind or Snes9x video filters (hq2x, NTSC…) yet. Netplay works only between Snes9x PS5 consoles, not with
+- No Snes9x video filters (hq2x, NTSC…) yet. Netplay works only between Snes9x PS5 consoles, not with
   RetroArch (see [Netplay](#netplay)).
 
 ## Building

@@ -51,8 +51,8 @@ bool WindowFits(const ps5video::Rect& window);
 // (an RGB picture has no hole of its own; a soft glass edge is lost).
 void PunchWindow(Image* img, const ps5video::Rect& window);
 
-// The shape the window takes for an aspect ratio setting (a ratio rw:rh); false for Integer scale, whose window is a size,
-// not a shape (IntegerOpening), and for no setting at all (Aspect::Count). Pixel perfect is 8:7 (the NTSC picture).
+// The shape the window takes for an aspect ratio setting (a ratio rw:rh); false for Integer scale and 4:3 integer height,
+// whose windows are a size, not a shape (IntegerOpening, IntegerHeightOpening), and for no setting at all (Aspect::Count). Pixel perfect is 8:7 (the NTSC picture).
 bool OpeningRatio(ps5video::Aspect aspect, int* rw, int* rh);
 
 // Where the window goes to take the shape rw:rh: the same window when it is within 3% of that shape (what the renderer
@@ -67,6 +67,11 @@ constexpr int kMinMarginPct = 40;
 // rest and keep the proportions they had. The same window when it is that size already, or too small for 1x. The renderer
 // fills a window of this kind with a 239-line picture too (ComputeRect).
 ps5video::Rect IntegerOpening(const ps5video::Rect& window);
+
+// 2.13: where the window goes for 4:3 integer height: the 4:3 opening (FitOpening) with its height cut to the largest whole
+// multiple of 224 lines and its width 4:3 of that (1194x896 for the usual 1398x1038). The 4:3 opening when even 1x
+// doesn't fit. The renderer fills a window of this kind with a 239-line picture too (ComputeRect).
+ps5video::Rect IntegerHeightOpening(const ps5video::Rect& window);
 
 // Refits the art so its window is 'to' (from FitOpening) instead of 'from'. The window is cut in five pieces per axis
 // (kOpeningCorner pixels at each end stay as drawn, so rounded corners stay round; the middle follows) and nothing is
