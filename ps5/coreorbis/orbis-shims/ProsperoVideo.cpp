@@ -666,7 +666,7 @@ Rect ComputeRect(int src_w, int src_h, Aspect aspect, const Rect& bounds)
 				break;
 			}
 			int k = bounds.h / lines;
-			while (k >= 1 && int((int64_t(lines) * k * 4 + 1) / 3) > bounds.w)
+			while (k >= 1 && (int((int64_t(lines) * k * 4 + 1) / 3) & ~1) > bounds.w) // the width is kept even (below)
 				k--;
 			if (k < 1) // a window too small for the picture's lines: plain 4:3
 				FitRatio(bounds, 4, 3, dw, dh);
