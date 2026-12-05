@@ -1,0 +1,4 @@
+Roboto Regular (frontend/assets/fonts/Roboto-Regular.ttf, built into the app): Copyright 2015 Google Inc.
+Licensed under the Apache License, Version 2.0: its text is the "Apache License 2.0" notice in this file.
+(frontend/assets/fonts/Roboto-Regular-copyright is the font's Debian copyright file; the other files it lists are
+Roboto's own build tools, which are not in the app.)

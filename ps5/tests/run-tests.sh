@@ -1766,7 +1766,8 @@ expect "! git ls-files --error-unmatch proto/native/tooling/native/app_crt.cpp p
 if [ -f build/app/snes9x-pie.trace ] && [ -f build/app/libc.raw.elf ]; then
 	TR=build/app/snes9x-pie.trace
 	expect "grep -q '^build/app/ps5rt_start.o\$' $TR && grep -q '^build/app/ps5rt_new.o\$' $TR && grep -q '^build/app/ps5rt_netdb.o\$' $TR && grep -q '^build/app/ps5rt_locale.o\$' $TR && ! grep -q 'proto/native/\|app_crt\.o\|app_cpp_runtime\.o' $TR" "the last PS5 link: mitrt's start-up, allocator, netdb and C locale linked, no object of the boilerplate"
-	expect "[ -z \"\$(sed -n 's|^.*/libc\\.a(\\([^)]*\\))\$|\\1|p' $TR | grep -vxF -e assert.o -e arc4random.o -e emutls.o)\" ] && ! grep -q 'libc\\.a(no-locale\\.o)\\|libc\\.a(netdb\\.o)' $TR" "the last PS5 link: of the SDK's libc.a only assert.o, arc4random.o and emutls.o (no GPL no-locale.o or netdb.o)"
+	members=$(grep -F 'libc.a(' $TR | sed 's|.*libc\.a(\([^)]*\)).*|\1|' | sort -u | tr '\n' ' ')
+	expect "[ -n \"$members\" ] && [ -z \"\$(echo $members | tr ' ' '\\n' | grep -vxF -e assert.o -e arc4random.o -e emutls.o)\" ] && ! grep -q 'libc\\.a(no-locale\\.o)\\|libc\\.a(netdb\\.o)' $TR" "the last PS5 link: of the SDK's libc.a only assert.o, arc4random.o and emutls.o (no GPL no-locale.o or netdb.o; linked: ${members:-none})"
 	expect "(cd build/app && sha256sum --check --strict --status $(pwd)/mitrt/libc.prx.sha256) && python3 -B mitrt/tests/check_prx.py build/app/libc.raw.elf mitrt/libc/exports.txt >$WORK/t41-prx.txt" "the last PS5 build's libc.prx: checked and the pinned digest"
 else
 	echo "  (skipped: no PS5 build here, so no link trace or libc.prx to check: make ps5 first)"

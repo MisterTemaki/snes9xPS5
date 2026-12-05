@@ -23,10 +23,10 @@ archive is unpacked by the port, `ps5/frontend/fe_7z.cpp`).
 > a USB drive), the exceptions check passed, the search worked, a game played, and the update check ran. 2.11 was
 > run on a PS5 before release: the payload installed it, the app opened, the exceptions check passed, and the
 > RetroAchievements login went through the helper to the real retroachievements.org (a wrong user name was refused
-> with its message, the right one logged in). It builds with the ps5-payload-dev SDK and passes 637 host tests (one,
-> the sound-queue timing, depends on the test machine's load), which run the same code on Linux with the PS5 calls
-> simulated, plus the network-share, search and other unit and loopback tests. If something fails, turn on Settings,
-> Debug logs: the logs in `/data/snes9x/logs/` say where.
+> with its message, the right one logged in). It builds with the ps5-payload-dev SDK and passes 637 host tests (634
+> without a PS5 build to check; one, the sound-queue timing, depends on the test machine's load), which run the same
+> code on Linux with the PS5 calls simulated, plus the network-share, search and other unit and loopback tests. If
+> something fails, turn on Settings, Debug logs: the logs in `/data/snes9x/logs/` say where.
 
 ## How it works (the PS5SX2 model)
 
@@ -919,7 +919,7 @@ make ps5 -j$(nproc)              # build/ps5/Snes9xPS5.elf (installer + helper, 
 make send PS5_HOST=192.168.0.10  # sends it to elfldr (port 9021)
 make dist                        # build/dist/Snes9xPS5-v<version>.elf, the release zip, the source zip
 make app                         # only build/app/PPSA99922/, to copy by hand
-make test                        # Linux builds (app, installer, helper) + 637 tests (ASan/UBSan) and the unit tests
+make test                        # Linux builds (app, installer, helper) + 637 tests (634 without a PS5 build; ASan/UBSan) and the unit tests
 make test-netplay                # netplay alone: up to four consoles over 127.0.0.1, against the pads played offline
 ```
 

@@ -285,15 +285,18 @@ DIST := build/dist
 NOTICE_FILES := "Snes9x licence=../LICENSE" "MIT runtime (mitrt)=mitrt/LICENSE" \
 	"The payload SDK's libc.a members=tools/sdk-libc-notices.txt" "zlib=third_party/zlib/LICENSE" \
 	"LZMA SDK=third_party/lzma7z/License.txt" "libsmb2 (LGPL-2.1)=third_party/libsmb2/COPYING" \
-	"libnfs (LGPL-2.1)=third_party/libnfs/COPYING" "rcheevos=third_party/rcheevos/LICENSE" \
-	"Mbed TLS (the payloads)=frontend/third_party/mbedtls/LICENSE" "CRT shaders=THIRD_PARTY_SHADERS.md" \
-	"Roboto Regular=frontend/assets/fonts/Roboto-Regular-copyright" "PromptFont=frontend/assets/fonts/promptfont-license" \
-	"Font Awesome Brands=frontend/assets/fonts/FontAwesome-LICENSE.txt"
+	"libnfs (LGPL-2.1)=third_party/libnfs/COPYING" "libnfs's generated RPC code (BSD 2-Clause)=tools/notice-libnfs-bsd.txt" \
+	"GNU Lesser General Public License 2.1 (libsmb2 and libnfs)=third_party/libsmb2/LICENCE-LGPL-2.1.txt" \
+	"rcheevos=third_party/rcheevos/LICENSE" "Mbed TLS (the payloads)=frontend/third_party/mbedtls/LICENSE" \
+	"CRT shaders=THIRD_PARTY_SHADERS.md" "Roboto Regular=tools/notice-roboto.txt" \
+	"PromptFont=frontend/assets/fonts/promptfont-license" "Font Awesome Brands=frontend/assets/fonts/FontAwesome-LICENSE.txt" \
+	"Apache License 2.0 (Roboto Regular, Mbed TLS; LLVM's libc++ adds its exception: llvm.org/LICENSE.txt)=tools/notice-apache-2.0.txt" \
+	"GNU General Public License 3.0 (the payloads: the payload SDK's start-up and libc.a)=proto/native/COPYING"
 NOTICES := $(DIST)/NOTICES-snes9x-v$(VERSION).txt
-.PHONY: notices
+.PHONY: notices notices-always
 notices: $(NOTICES)
-$(NOTICES): tools/make_notices.py tools/notices-intro.txt tools/sdk-libc-notices.txt mitrt/LICENSE ../LICENSE \
-		THIRD_PARTY_SHADERS.md Makefile
+# written again on every make dist (make_notices.py stops on a missing file): no listed licence is ever left stale
+$(NOTICES): notices-always
 	@mkdir -p $(dir $@)
 	python3 -B tools/make_notices.py $@ "Snes9x PS5 $(VERSION): notices" tools/notices-intro.txt $(NOTICE_FILES)
 
