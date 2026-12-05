@@ -13,6 +13,9 @@ ra (2.11, RetroAchievements): an NTSC ROM with 2 KiB of battery RAM that writes 
 reset, and in each NMI counts the frames in work RAM $0011 (INC, wrapping at 256) and stores the joypad's high byte in
 $0010 ($80 while B is held). The fake server's achievements read those bytes (RetroAchievements' addresses $000010,
 $000011 and $020001: work RAM, then the cartridge RAM).
+netplay (2.12): an NTSC ROM whose NMI adds the eight auto-joypad bytes ($4218-$421F: players 1 and 2, and player 3 on a
+multitap) into work RAM $20-$27 every frame, and paints the backdrop from the B buttons: red for player 1, green for
+player 2, blue for player 3 (mixed when several are held; black when none is).
 msu: an NTSC ROM that also starts MSU-1 track 1 at full volume, playing and repeating (write $2004/$2005 =
 track 1, $2006 = volume $FF, $2007 = play + repeat), as an MSU-1 patched game does.
 """
@@ -23,8 +26,9 @@ out = sys.argv[1]
 region = sys.argv[2] if len(sys.argv) > 2 else "ntsc"
 msu = region == "msu"
 ra = region == "ra"
+netplay = region == "netplay"
 sram = {"sram": 0x42, "sram2": 0x43}.get(region)
-if msu or sram or ra:
+if msu or sram or ra or netplay:
     region = "ntsc"
 
 rom = bytearray([0xFF] * 0x8000)
@@ -73,6 +77,25 @@ nmi = bytes([
     0x9C, 0x22, 0x21,
     0x68, 0x40,              # PLA; RTI
 ])
+if netplay:
+    acc = b"".join(bytes([0xA5, 0x20 + k, 0x18, 0x6D, 0x18 + k, 0x42, 0x85, 0x20 + k]) for k in range(8))
+    nmi = bytes([
+        0x48,                    # PHA
+        0xAD, 0x10, 0x42,        # LDA $4210       acknowledge NMI
+    ]) + acc + bytes([           # $20+k += $4218+k (k = 0..7)
+        0x64, 0x30, 0x64, 0x31,  # STZ $30; STZ $31   the colour (BGR555), low and high byte
+        0xAD, 0x19, 0x42, 0x29, 0x80, 0xF0, 0x06,      # player 1's B?
+        0xA5, 0x30, 0x09, 0x1F, 0x85, 0x30,            #   red  0x001F
+        0xAD, 0x1B, 0x42, 0x29, 0x80, 0xF0, 0x0C,      # player 2's B?
+        0xA5, 0x30, 0x09, 0xE0, 0x85, 0x30,            #   green 0x03E0
+        0xA5, 0x31, 0x09, 0x03, 0x85, 0x31,
+        0xAD, 0x1F, 0x42, 0x29, 0x80, 0xF0, 0x06,      # player 3's B (port 2's second line: the multitap)?
+        0xA5, 0x31, 0x09, 0x7C, 0x85, 0x31,            #   blue 0x7C00
+        0x9C, 0x21, 0x21,        # STZ $2121
+        0xA5, 0x30, 0x8D, 0x22, 0x21,
+        0xA5, 0x31, 0x8D, 0x22, 0x21,
+        0x68, 0x40,              # PLA; RTI
+    ])
 rom[0x0000:0x0000 + len(reset)] = reset
 rom[0x0100:0x0100 + len(nmi)] = nmi
 

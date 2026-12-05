@@ -36,4 +36,6 @@ void AchievementsMenu();
 
 // Shows a message box until Cross / Circle is pressed (errors such as a ROM that won't load).
 void MessageBox(const std::string& title, const std::string& text);
+// 2.12: the pause menu's Netplay screen: host a game or join one, the players, disconnect (fe_netplay.h)
+void NetplayMenu();
 } // namespace fe

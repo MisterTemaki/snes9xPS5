@@ -18,7 +18,7 @@ Everything outside `ps5/` is the original Snes9x source, unchanged, apart from t
 [README-Snes9x.md](README-Snes9x.md)) and, since 2.9, a `.7z` case in the ROM loader (`memmap.cpp`, `memmap.h`: the
 archive is unpacked by the port, `ps5/frontend/fe_7z.cpp`).
 
-> **Status (2.11):** 2.6 runs on the console: the app opens from its icon, the shelf, the controller, video and sound
+> **Status (2.12):** 2.6 runs on the console: the app opens from its icon, the shelf, the controller, video and sound
 > work, and games play. 2.10 was run on a PS5 before release: the shelf opened from its saved list (3,250 games on
 > a USB drive), the exceptions check passed, the search worked, a game played, and the update check ran. 2.11 was
 > run on a PS5 before release: the payload installed it, the app opened, the exceptions check passed, and the
@@ -26,8 +26,9 @@ archive is unpacked by the port, `ps5/frontend/fe_7z.cpp`).
 > with its message, the right one logged in). **Achievements in a game (the set loading, unlocks, the list, hardcore)
 > have not been confirmed on a console yet**: they were tested on Linux against a local stand-in of RetroAchievements'
 > server (see [RetroAchievements](#retroachievements)). 2.7's
-> network shares and borders, 2.8's Smooth picture and 2.9's `.7z` games have **not been run on a PS5 yet**. It
-> builds with the ps5-payload-dev SDK and passes 602 host tests (one, the sound-queue timing, depends on the test
+> network shares and borders, 2.8's Smooth picture and 2.9's `.7z` games have **not been run on a PS5 yet**, nor has
+> 2.12's netplay between two consoles (it was tested on Linux: see [Netplay](#netplay)). It
+> builds with the ps5-payload-dev SDK and passes 625 host tests (one, the sound-queue timing, depends on the test
 > machine's load), which run the same code on Linux with the PS5 calls simulated, plus the network-share, search and
 > other unit and loopback tests. If something fails, turn on Settings, Debug logs: the logs in `/data/snes9x/logs/` say where.
 
@@ -58,9 +59,14 @@ written to PS5SX2's folders (`/data/PCSX2`, `/data/homebrew/PPSA99203`).
 
 ## Versions
 
-Every release carries its version in the file name: `Snes9xPS5-v2.11.elf` and `snes9x-ps5-v2.11-src.zip`
+Every release carries its version in the file name: `Snes9xPS5-v2.12.elf` and `snes9x-ps5-v2.12-src.zip`
 (`make dist`). When updating, replace the old ELF with the new one in your autoload or Payload Manager. In this
 README, "`Snes9xPS5.elf`" always means the current release's ELF.
+
+**2.12:** **Netplay**: up to four players on up to four PS5 consoles, as RetroArch's netplay does it: one console
+hosts, the others join it by IP address and port, and rollback keeps the game from waiting on the network. It is on
+the pause menu's new **Netplay** screen. It works only between Snes9x PS5 consoles, and it has been tested on Linux,
+not yet between two PS5 consoles: see [Netplay](#netplay).
 
 **2.11:** **RetroAchievements** ([retroachievements.org](https://retroachievements.org)), with RetroAchievements' own
 client library, rcheevos 12.5.0: log in from Settings, RetroAchievements; games are recognised by their ROM, and
@@ -222,7 +228,7 @@ notification of the app to Spanish (Español), Portuguese (Brazil) (Português (
 
 1. **Send `Snes9xPS5.elf`** with PS5 Payload Manager, or from a PC on the same network:
    ```sh
-   nc -q0 PS5_IP 9021 < Snes9xPS5-v2.11.elf
+   nc -q0 PS5_IP 9021 < Snes9xPS5-v2.12.elf
    ```
    It installs the app in `/data/homebrew/PPSA99922/` (`eboot.bin`, `sce_module/libc.prx`, `param.json`, the
    icon and the backgrounds), shows **"Snes9x PS5 2.11 installed. Open it from the Snes9x PS5 icon on the home
@@ -438,7 +444,7 @@ under the selected game.
 
 | Combination | Does |
 |---|---|
-| L3 + R3 | pause menu (save/load state, slot, cheat manager, controller shortcuts, Achievements and Hardcore mode with a RetroAchievements account, the settings, reset, back to the list, quit) |
+| L3 + R3 | pause menu (save/load state, slot, cheat manager, controller shortcuts, [Netplay](#netplay), Achievements and Hardcore mode with a RetroAchievements account, the settings, reset, back to the list, quit) |
 | L2 + R3 | cheat manager |
 | touchpad + OPTIONS | back to the game list |
 | L2 + Up / Down | save / load the state in the current slot |
@@ -563,6 +569,77 @@ no network, the server lost and back, an older helper, the logs), and the hash o
 gzip ROMs against RetroAchievements' rule. **On a PS5** (2.11, before release): the login through the helper to the real
 retroachievements.org (its TLS, a wrong user name refused, a real account logged in). **Not tested yet:** real game sets,
 unlocks, leaderboards and hardcore on a console.
+
+## Netplay
+
+Play with up to three friends, each on their own PS5 with Snes9x PS5, in the way RetroArch's netplay works. One console
+**hosts**, and the others **join** it with its IP address. Every console runs the game itself, and only the controllers'
+buttons travel over the network.
+
+A press that hasn't arrived yet is guessed as the last one seen. When the real one differs, the frames since are run
+again from a saved state, unseen and unheard (rollback). So the game waits for the network only when a console falls
+more than eight frames behind.
+
+**How to play**
+
+1. Every console opens the **same game**. The app compares the ROM's bytes, its patch included.
+2. On the host: **L3 + R3** (the pause menu), **Netplay**, **Host a game**, then **Resume**. Its game goes on while the
+   others join. The Netplay screen shows the address to give the others, for example *Hosting: the others join
+   192.168.0.10, TCP port 55435*.
+3. On each of the others: the pause menu, **Netplay**, **Host's address** (typed on the keyboard), **Join a game**. Then
+   **Resume** once the screen says *Player 2* (or 3, or 4).
+4. Each console's controllers 1 to n play: **Players on this console**, 1 to 4. Players are numbered in the order they
+   joined, the host's first. When a third player is in, the multitap is plugged in on every console (Super Bomberman,
+   Secret of Mana...).
+5. To stop, choose **Disconnect** on the Netplay screen, or close the game. When the host leaves, the session ends for
+   everyone.
+
+**During a session**
+
+- **Joining and leaving:** when someone joins or leaves, the host's game goes to every console (a short pause) and play
+  goes on. A console that leaves frees its player for someone else.
+- **Pausing:** the pause menu on any console pauses the game on all of them ("Netplay: paused on another console")
+  until everyone has resumed.
+- **Staying in step:** every second the consoles compare a checksum of the game. If they ever disagree, the host sends
+  its game again ("The consoles disagreed: the game was synchronized again").
+- **States and reset:** only the host loads a state or resets the game, and every console then gets it. Anyone can save
+  a state of the session's game, in their own slots.
+- **Turned off:** cheats and fast forward are off, and the host's Super FX clock applies.
+- **RetroAchievements:** hardcore mode must be off (pause menu, Hardcore mode), and achievements are paused during the
+  session.
+- **Battery saves:** the game played is the host's, and the host's battery save is written as usual. A console that
+  joined writes none. When it disconnects, or the session ends, it gets its own game back as it was before the session.
+
+**Over the internet**
+
+On the same home network, the host's local address is enough. Across the internet, there are two ways:
+
+- The host's router forwards the TCP port (55435 by default; the Netplay screen's TCP port changes it) to the host PS5.
+  The others then enter the host's public IP address.
+- A VPN puts the consoles on one network (a router's VPN, for example).
+
+There is no lobby, no relay server and no automatic port opening (UPnP). The connection is not encrypted, so play with
+people you know. Each 16 ms of round trip means about one frame run again when a press changes. Up to eight frames are
+guessed ahead; past that, the game waits.
+
+**What every console must share**
+
+- The same Snes9x PS5 version (the same ELF), the same ROM and the same region.
+- The same snes9x.conf settings that change how a game runs: sound interpolation, VRAM access, the echo buffer, HDMA
+  timing, game fixes, CPU timing and overclock, Super FX cycles, and Up + Down. A console that differs is refused, and
+  told the first setting that differs.
+- For MSU-1 games, the same `.msu` and track files on every console. These are not compared.
+
+It does not connect to RetroArch or to other emulators: the protocol is Snes9x PS5's own.
+
+**Not yet tried on two PS5 consoles.** It was tested on Linux:
+
+- two and three copies of the app on one machine, through the menus with the keyboard;
+- a test over the network connection to the same machine with up to four consoles, frame by frame against the same pads
+  played without the network.
+
+Still to be seen on a console: whether the PS5 lets an app accept connections, real network latency, and long sessions.
+To report a problem, send `boot.log` from every console, with Debug logs on (the `[netplay]` lines).
 
 ## CRT shaders
 
@@ -824,7 +901,8 @@ addresses. That block points to the exact line of code that failed.
 ## Known limitations
 
 - The PS and Create buttons are not reported by `scePadReadState`, so Select is on the touchpad.
-- No netplay, rewind, or Snes9x video filters (hq2x, NTSC…) yet.
+- No rewind or Snes9x video filters (hq2x, NTSC…) yet. Netplay works only between Snes9x PS5 consoles, not with
+  RetroArch (see [Netplay](#netplay)).
 
 ## Building
 
@@ -838,7 +916,8 @@ make ps5 -j$(nproc)              # build/ps5/Snes9xPS5.elf (installer + helper, 
 make send PS5_HOST=192.168.0.10  # sends it to elfldr (port 9021)
 make dist                        # build/dist/Snes9xPS5-v<version>.elf, the release zip, the source zip
 make app                         # only build/app/PPSA99922/, to copy by hand
-make test                        # Linux builds (app, installer, helper) + 602 tests (ASan/UBSan) and the unit tests
+make test                        # Linux builds (app, installer, helper) + 625 tests (ASan/UBSan) and the unit tests
+make test-netplay                # netplay alone: up to four consoles over 127.0.0.1, against the pads played offline
 ```
 
 The build has three stages:
@@ -880,7 +959,9 @@ The build has three stages:
   - `orbis_paths.cpp`: `/data/snes9x`, USB drives and the logs.
 - **`ps5/coreorbis/include-orbis/ProsperoSce.h`**: prototypes of the system functions (the SDK ships the import
   stubs but not the headers).
-- **`ps5/frontend/`**: RetroAchievements (`fe_ra.cpp` with rcheevos's rc_client, `fe_ramenu.cpp` its screens,
+- **`ps5/frontend/`**: netplay (`fe_netplay.cpp`: the protocol, the host's hub and the rollback; its screen in
+  `fe_menu.cpp`, its hooks into Snes9x in `fe_emu.cpp`; tested by `tests/test_netplay.cpp` and the suite's group 45),
+  RetroAchievements (`fe_ra.cpp` with rcheevos's rc_client, `fe_ramenu.cpp` its screens,
   `fe_ranet.cpp` its requests through the helper, `fe_rahash.cpp` the ROM's hash; the helper's side is
   `coreorbis/orbis-shims/ProsperoRaProxy.cpp`), the 3D shelf (`fe_shelf.cpp`, its search `fe_search.h`), covers (`fe_covers.cpp`, `fe_prefetch.cpp`), the library
   and No-Intro names (`fe_games.cpp`, `data/snes-nointro.tsv`), HTTPS (`fe_http.cpp`; the helper's own: `fe_tlshttp.cpp`, `fe_mbedtls_config.h`, `data/cacert.pem`, with

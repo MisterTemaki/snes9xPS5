@@ -7,6 +7,8 @@
 
 #include "fe_menu.h"
 
+#include "fe_osk.h"
+
 #include "fe_coverworker.h"
 #include "fe_emu.h"
 #include "fe_games.h"
@@ -686,6 +688,7 @@ PauseAction PauseMenu()
 		I_SLOT,
 		I_CHEATS,
 		I_SHORTCUTS,
+		I_NETPLAY, // 2.12
 		I_ACHIEVEMENTS, // 2.11: with a RetroAchievements account only
 		I_HARDCORE, // 2.11: the same
 		I_SET0, // the S_* settings follow (not Updates: Settings on the game list has it)
@@ -711,6 +714,8 @@ PauseAction PauseMenu()
 		// 2.11 review: not for a login the server refused (it counts as no account this session)
 		const bool ra_rows = ra::AccountActive();
 		const bool hardcore = ra::HardcoreActive();
+		const bool net = emu::NetplayActive();      // 2.12: a netplay session
+		const bool net_guest = net && !emu::NetplayIsHost(); // ... joined: only the host loads states or resets
 		if (!logged) // what the menu shows, once each time it opens (the host tests read it)
 			OrbisLog("[menu] pause menu (RetroAchievements rows: %s%s)", ra_rows ? "yes" : "no",
 				!ra_rows ? "" : (ra::HardcoreSetting() ? (ra::SessionSoftcore() ? ", hardcore: on (next game)" : ", hardcore: on") : ", hardcore: off"));
@@ -736,27 +741,48 @@ PauseAction PauseMenu()
 					break;
 				case I_LOAD:
 					snprintf(slot, sizeof(slot), T("Load state (slot %d)"), cfg.state_slot);
-					// greyed in hardcore, with the reason as its value
-					row = {slot, hardcore ? T("Off in hardcore mode") : "", !hardcore && emu::StateExists(cfg.state_slot), true};
+					// greyed in hardcore (and on a console that joined a netplay session), with the reason as its value
+					row = {slot, hardcore ? T("Off in hardcore mode") : net_guest ? T("The host's only, during netplay") : "",
+						!hardcore && !net_guest && emu::StateExists(cfg.state_slot), true};
 					break;
 				case I_SLOT:
 					snprintf(slot, sizeof(slot), T(emu::StateExists(cfg.state_slot) ? "%d (used)" : "%d (empty)"), cfg.state_slot);
 					row = {T("State slot"), slot};
 					break;
-				case I_CHEATS: row = {T("Cheat manager"), hardcore ? T("Off in hardcore mode") : "", !hardcore, true}; break;
+				case I_CHEATS:
+					row = {T("Cheat manager"), hardcore ? T("Off in hardcore mode") : net ? T("Off during netplay") : "",
+						!hardcore && !net, true};
+					break;
 				case I_SHORTCUTS: row = {T("Controller shortcuts"), ""}; break;
+				case I_NETPLAY:
+				{
+					const netplay::Status& st = emu::NetplayStatus();
+					std::string v = T("Off");
+					if (net && st.phase == netplay::Phase::Listening)
+						v = T("Hosting");
+					else if (net && emu::NetplayIsHost())
+						v = Fmt(T("Hosting: %d players"), [&] { int n = 0; for (const auto& pl : st.players) n += pl.used; return n; }());
+					else if (net && st.phase == netplay::Phase::Playing)
+						v = Fmt(T("Player %d"), st.first_local + 1);
+					else if (net)
+						v = T("Connecting...");
+					row = {T("Netplay"), v, true, true};
+					break;
+				}
 				case I_ACHIEVEMENTS: row = {T("Achievements"), ra::GameSummary(), true, true}; break;
 				case I_HARDCORE:
 					// 2.11 second review: a game whose set came late is softcore whatever the setting: said here
 					row = {T("Hardcore mode"), T(ra::HardcoreSetting() ? (ra::SessionSoftcore() ? "On (next game)" : "On") : "Off")};
 					break;
-				case I_RESET: row = {T("Reset game"), ""}; break;
+				case I_RESET: row = {T("Reset game"), net_guest ? T("The host's only, during netplay") : "", !net_guest, true}; break;
 				case I_LIST: row = {T("Back to the game list"), ""}; break;
 				case I_QUIT: row = {T("Quit Snes9x"), ""}; break;
 				default:
 				{
 					const int s = id - I_SET0;
-					const bool forced = hardcore && (s == S_TRANSPARENCY || (s == S_SUPERFX && cfg.superfx_clock < 100));
+					// 2.12: the Super FX clock is the host's during netplay
+					const bool forced = (hardcore && (s == S_TRANSPARENCY || (s == S_SUPERFX && cfg.superfx_clock < 100))) ||
+						(net && s == S_SUPERFX);
 					row = {SettingLabel(s), SettingValue(s), !forced};
 					break;
 				}
@@ -785,6 +811,11 @@ PauseAction PauseMenu()
 		const int id = ids[size_t(sel)];
 		if (id == I_SLOT && (n.left || n.right || n.ok))
 			cfg.state_slot = (cfg.state_slot + (n.left ? 9 : 1)) % 10;
+		else if (id == I_HARDCORE && (n.left || n.right || n.ok) && net && !ra::HardcoreSetting())
+		{
+			toast = T("Netplay: hardcore mode stays off");
+			toast_until = Now() + 2.5;
+		}
 		else if (id == I_HARDCORE && (n.left || n.right || n.ok))
 		{
 			const bool on = !ra::HardcoreSetting();
@@ -795,6 +826,11 @@ PauseAction PauseMenu()
 			else
 				toast = T(on ? (resets ? "Hardcore mode on: the game was reset." : "Hardcore mode on.") : "Hardcore mode off.");
 			toast_until = Now() + 3;
+		}
+		else if (id == I_SET0 + S_SUPERFX && net && (n.left || n.right || n.ok))
+		{
+			toast = T("Netplay: the host's Super FX clock applies");
+			toast_until = Now() + 2.5;
 		}
 		else if (id >= I_SET0 && id < I_SET0 + S_UPDATES && (n.left || n.right || n.ok))
 		{
@@ -819,7 +855,7 @@ PauseAction PauseMenu()
 				case I_LOAD:
 					if (emu::LoadStateRefused())
 					{
-						toast = T("Hardcore mode: loading states is off");
+						toast = T(hardcore ? "Hardcore mode: loading states is off" : "Netplay: only the host can load a state");
 						toast_until = Now() + 2.5;
 						break;
 					}
@@ -833,9 +869,9 @@ PauseAction PauseMenu()
 					toast_until = Now() + 2.0;
 					break;
 				case I_CHEATS:
-					if (hardcore)
+					if (hardcore || net)
 					{
-						toast = T("Hardcore mode: cheats are off");
+						toast = T(hardcore ? "Hardcore mode: cheats are off" : "Netplay: cheats are off");
 						toast_until = Now() + 2.5;
 						break;
 					}
@@ -846,11 +882,21 @@ PauseAction PauseMenu()
 					ShortcutMenu();
 					nav = NavReader();
 					break;
+				case I_NETPLAY:
+					NetplayMenu();
+					nav = NavReader();
+					break;
 				case I_ACHIEVEMENTS:
 					AchievementsMenu();
 					nav = NavReader();
 					break;
 				case I_RESET:
+					if (net_guest)
+					{
+						toast = T("Netplay: only the host can reset the game");
+						toast_until = Now() + 2.5;
+						break;
+					}
 					emu::Reset();
 					return PauseAction::Resume;
 				case I_LIST: return PauseAction::BackToList;
@@ -861,6 +907,200 @@ PauseAction PauseMenu()
 	}
 }
 
+
+// 2.12: the Netplay screen (pause menu). Every console loads the same game; one hosts, the others join it with its
+// address and port; each says how many of its controllers play.
+void NetplayMenu()
+{
+	Settings& cfg = Config();
+	NavReader nav;
+	int sel = 0;
+	std::string toast;
+	double toast_until = 0;
+	bool toast_bad = false;
+	const std::string me = emu::NetplayLocalAddress();
+	enum Id
+	{
+		N_STATUS,
+		N_PLAYER, // + the player's index
+		N_ADDRESS = N_PLAYER + netplay::kMaxPlayers,
+		N_PORT,
+		N_PLAYERS,
+		N_HOST,
+		N_JOIN,
+		N_STOP,
+		N_BACK
+	};
+	OrbisLog("[menu] netplay screen (this console: %s)", me.empty() ? "address unknown" : me.c_str());
+	for (;;)
+	{
+		const netplay::Status& st = emu::NetplayStatus();
+		const bool active = emu::NetplayActive();
+		const bool host = emu::NetplayIsHost();
+		int count = 0;
+		for (const netplay::Player& pl : st.players)
+			count += pl.used;
+		std::string status = T("Off");
+		if (active)
+			switch (st.phase)
+			{
+				case netplay::Phase::Listening: status = T("Hosting: waiting for players"); break;
+				case netplay::Phase::Connecting:
+				case netplay::Phase::Handshake: status = T("Connecting..."); break;
+				case netplay::Phase::Synchronizing: status = T("Sending the game to every console..."); break;
+				case netplay::Phase::Playing:
+					status = host ? Fmt(T("Hosting: %d players"), count) : Fmt(T("Player %d"), st.first_local + 1);
+					break;
+				default: break;
+			}
+		std::vector<int> ids;
+		std::vector<Row> rows;
+		ids.push_back(N_STATUS);
+		rows.push_back({T("Netplay"), status, true, true});
+		if (active && st.phase != netplay::Phase::Connecting && st.phase != netplay::Phase::Handshake)
+			for (int i = 0; i < netplay::kMaxPlayers; i++)
+			{
+				const netplay::Player& pl = st.players[size_t(i)];
+				if (!pl.used)
+					continue;
+				std::string who = pl.local ? T("this console") : pl.where.empty() ? T("another console") : pl.where;
+				if (!pl.local && pl.ping_ms >= 0)
+					who = Fmt(T("%s (%d ms)"), who.c_str(), pl.ping_ms);
+				else if (!pl.local && !host && st.ping_ms >= 0)
+					who = Fmt(T("%s (%d ms)"), who.c_str(), st.ping_ms);
+				ids.push_back(N_PLAYER + i);
+				rows.push_back({Fmt(T("Player %d"), i + 1), who, true, true});
+			}
+		ids.push_back(N_ADDRESS);
+		rows.push_back({T("Host's address"), cfg.netplay_address.empty() ? T("Enter it to join") : cfg.netplay_address, !active, true});
+		ids.push_back(N_PORT);
+		rows.push_back({T("TCP port"), std::to_string(cfg.netplay_port), !active, true});
+		ids.push_back(N_PLAYERS);
+		rows.push_back({T("Players on this console"), std::to_string(cfg.netplay_players), !active});
+		ids.push_back(N_HOST);
+		rows.push_back({T("Host a game"), "", !active});
+		ids.push_back(N_JOIN);
+		rows.push_back({T("Join a game"), "", !active});
+		ids.push_back(N_STOP);
+		rows.push_back({T("Disconnect"), "", active});
+		ids.push_back(N_BACK);
+		rows.push_back({T("Back"), ""});
+		const int n_rows = int(rows.size());
+		sel = std::max(0, std::min(sel, n_rows - 1));
+
+		ps5video::FillRect(0, 0, W, H, Rgb(0, 0, 0));
+		emu::RedrawLastFrame();
+		ps5video::DarkenRect(0, 0, W, H);
+		ps5video::DarkenRect(0, 0, W, H);
+		DrawOptionBox(T("Netplay"), rows, sel, true);
+		// what to do, or what went wrong, under the box
+		std::string info;
+		uint32_t color = kDim;
+		const std::string error = emu::NetplayError();
+		if (!toast.empty() && Now() < toast_until)
+		{
+			info = toast;
+			color = toast_bad ? kBad : kGood;
+		}
+		else if (!error.empty() && !active)
+		{
+			info = error;
+			color = kBad;
+		}
+		else if (host)
+			info = me.empty() ? Fmt(T("Hosting on TCP port %d: give the others this console's address and the port."), cfg.netplay_port)
+							  : Fmt(T("Hosting: the others join %s, TCP port %d."), me.c_str(), cfg.netplay_port);
+		else if (!active)
+		{
+			const std::string why = emu::NetplayRefusal();
+			info = !why.empty() ? T(why.c_str()) :
+				Fmt(T("Load the same game on every console. One hosts; the others join it with its address (this console: %s)."),
+					me.empty() ? "?" : me.c_str());
+			if (!why.empty())
+				color = kBad;
+		}
+		const std::vector<std::string> lines = WrapText(info, 3, W - 240, 3);
+		int y = H - 60 - int(lines.size()) * 40;
+		for (const std::string& line : lines)
+		{
+			DrawText((W - TextWidth(line.c_str(), 3)) / 2, y, line.c_str(), 3, color);
+			y += 40;
+		}
+		Present();
+
+		const Nav k = nav.Read();
+		if (k.up)
+			sel = (sel + n_rows - 1) % n_rows;
+		if (k.down)
+			sel = (sel + 1) % n_rows;
+		if (k.back || k.options || k.menu)
+		{
+			cfg.Save();
+			return;
+		}
+		const int id = ids[size_t(sel)];
+		if (id == N_PLAYERS && !active && (k.left || k.right || k.ok))
+			cfg.netplay_players = (cfg.netplay_players + (k.left ? 2 : 0)) % netplay::kMaxPlayers + 1;
+		if (!k.ok || !rows[size_t(sel)].enabled)
+			continue;
+		toast_bad = false;
+		switch (id)
+		{
+			case N_ADDRESS:
+			{
+				std::string text = cfg.netplay_address;
+				if (EditText(T("Host's IPv4 address"), text, false, 15))
+					cfg.netplay_address = text;
+				nav = NavReader();
+				break;
+			}
+			case N_PORT:
+			{
+				std::string text = std::to_string(cfg.netplay_port);
+				if (EditText(T("TCP port (1-65535)"), text, false, 5))
+				{
+					char* end = nullptr;
+					const long port = strtol(text.c_str(), &end, 10);
+					if (!text.empty() && end && !*end && port > 0 && port <= 65535)
+						cfg.netplay_port = int(port);
+				}
+				nav = NavReader();
+				break;
+			}
+			case N_HOST:
+			case N_JOIN:
+			{
+				if (id == N_JOIN && cfg.netplay_address.empty())
+				{
+					toast = T("Enter the host's address first.");
+					toast_bad = true;
+					toast_until = Now() + 3;
+					break;
+				}
+				const bool ok = id == N_HOST ? emu::NetplayHost(uint16_t(cfg.netplay_port), cfg.netplay_players) :
+					emu::NetplayJoin(cfg.netplay_address, uint16_t(cfg.netplay_port), cfg.netplay_players);
+				cfg.Save();
+				toast = ok ? T(id == N_HOST ? "Hosting. Resume to play: the game goes on while the others join." :
+					"Joining. Resume when you are in: every console plays the host's game.") : emu::NetplayError();
+				toast_bad = !ok;
+				toast_until = Now() + 4;
+				break;
+			}
+			case N_STOP:
+			{
+				const bool was_host = host;
+				emu::NetplayStop();
+				const std::string error = emu::NetplayError();
+				toast = !error.empty() ? error : T(was_host ? "Disconnected." : "Disconnected: your game is back as it was.");
+				toast_bad = !error.empty();
+				toast_until = Now() + 3;
+				break;
+			}
+			case N_BACK: cfg.Save(); return;
+			default: break;
+		}
+	}
+}
 
 // Cheat groups are read from the game already loaded by emu::LoadGame, and again whenever the cheat file changes
 // (a code added over FTP shows up here by itself).

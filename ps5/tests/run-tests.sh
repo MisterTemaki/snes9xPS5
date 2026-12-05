@@ -2872,6 +2872,123 @@ expect "[ \"\$(cat $T/rc.txt)\" = 0 ] && grep -q 'login keyboard open' $T/root/l
 expect "grep -q 'logging in as Tester with a password' $T/root/logs/boot.log && [ \$(ra_req r=login2 u=Tester password_ok=True) = 1 ] && grep -q 'Settings, RetroAchievements: Tester (1234 points)' $T/root/logs/boot.log && ! grep -q 'password login refused' $T/root/logs/boot.log" "then the password login goes through, alone"
 ra_stop
 
+echo "== 45. netplay (2.12): two and three consoles through the menus (the host's address typed on the keyboard), each player's pad on every console, the multitap for a third player, a pause on one console stops all, a state the host loads reaches the others, a console that joined keeps its battery save and gets its game back, another game refused, the texts translated"
+# A console: the app in the background with its own root, at the display's pace (as on a PS5); rc in $t/rc.txt.
+npstart() { # dir pad dumps rom [VAR=value...]
+	local t=$1 pad=$2 dumps=$3 rom=$4
+	shift 4
+	( env "$@" SNES9X_HOST_OFFLINE=1 SNES9X_HOST_REALTIME=1 SNES9X_PS5_ROOT=$t/root SNES9X_PS5_HOMEBREW=$t/homebrew \
+		SNES9X_HOST_DUMP_DIR=$t/dump SNES9X_HOST_DUMP=$dumps SNES9X_HOST_MAX_FLIPS=3000 SNES9X_HOST_PAD="$pad" \
+		ASAN_OPTIONS=detect_leaks=0 timeout 150 "$BIN" "$rom" >"$t/out.txt" 2>&1; echo $? >"$t/rc.txt" ) &
+}
+# the pause menu (L3 + R3 at flip $1), down to Netplay, then the steps after it (osk_pad.py's), then back to the game
+npmenu() { # flip steps
+	local f=$1 steps=$2
+	printf '%s:%x;%s:0;%s' "$f" $((0x$L3R3)) $((f + 2)) "$(printf 'frame %d\npress DOWN 6\npress CROSS\nwait 10\n%s\nwait 20\npress CIRCLE\nwait 10\npress CIRCLE\n' $((f + 20)) "$steps" | python3 tests/osk_pad.py 2>/dev/null)"
+}
+# a hold of a button from flip $1 to $2, then the pause menu's Quit at $3
+nphold() { printf ';%s:%s;%s:0' "$1" "$3" "$2"; }
+npquit() { printf ';%s:%x;%s:0;%s:%s;%s:0;%s:%s;%s:0' "$1" $((0x$L3R3)) $(($1 + 2)) $(($1 + 20)) $UP $(($1 + 22)) $(($1 + 30)) $CROSS $(($1 + 32)); }
+pix() { python3 -c "
+import sys
+d = open(sys.argv[1], 'rb').read()
+p = d.split(b'\n', 3); w, h = map(int, p[1].split()); x, y = int(sys.argv[2]), int(sys.argv[3]); i = (y * w + x) * 3
+print('%d,%d,%d' % tuple(p[3][i:i + 3]))" "$@" 2>/dev/null; }
+NPORT=$((40000 + RANDOM % 9000))
+H=$(newroot t45h); J=$(newroot t45j)
+python3 tests/make_test_rom.py "$H/root/roms/np.sfc" netplay >/dev/null
+cp "$H/root/roms/np.sfc" "$J/root/roms/np.sfc"
+printf 'netplay_port=%d\n' $NPORT >>"$H/root/snes9x-ps5.ini"
+printf 'netplay_port=%d\nlanguage=2\n' $NPORT >>"$J/root/snes9x-ps5.ini"
+# the host: Netplay, Host a game; B (player 1) held 400-500; quits at 1100. The other: types the host's address, Join
+# a game; B (player 2) held 600-700; in its pause menu 760-900 (everyone waits); quits after the host left.
+HPAD="0:0;$(npmenu 60 'press DOWN 4
+press CROSS')$(nphold 400 500 $CROSS)$(npquit 1100)"
+JPAD="0:0;$(npmenu 60 'press DOWN
+field 127.0.0.1
+press DOWN 4
+press CROSS')$(nphold 600 700 $CROSS);760:$L3R3;762:0;900:$CIRCLE;902:0$(npquit 1300)"
+npstart "$H" "$HPAD" "450,650,830" "$H/root/roms/np.sfc"
+sleep 0.3
+npstart "$J" "$JPAD" "450,650" "$J/root/roms/np.sfc" SNES9X_HOST_I18N_MISSING="$J/missing.txt"
+wait
+expect "[ \"\$(cat $H/rc.txt)\" = 0 ] && [ \"\$(cat $J/rc.txt)\" = 0 ]" "two consoles: both exit 0"
+expect "grep -q '\[netplay\] hosting on TCP $NPORT' $H/root/logs/boot.log && grep -q '\[netplay\] playing: player(s) 1 to 1 here' $H/root/logs/boot.log" "the host hosts from the pause menu's Netplay screen"
+expect "grep -q 'netplay_address=127.0.0.1' $J/root/snes9x-ps5.ini && grep -q '\[netplay\] joining 127.0.0.1 on TCP $NPORT' $J/root/logs/boot.log && grep -q '\[netplay\] playing: player(s) 2 to 2 here' $J/root/logs/boot.log" "the other types the host's address on the keyboard and joins as player 2"
+expect "grep -q 'epoch 1: the host.s state loaded' $J/root/logs/boot.log" "... and gets the host's game"
+expect "[ \"\$(pix $H/dump/flip00450.ppm 960 540)\" = 255,0,0 ] && [ \"\$(pix $J/dump/flip00450.ppm 960 540)\" = 255,0,0 ]" "player 1's B (the host's pad): red on both consoles"
+expect "[ \"\$(pix $H/dump/flip00650.ppm 960 540)\" = 0,255,0 ] && [ \"\$(pix $J/dump/flip00650.ppm 960 540)\" = 0,255,0 ]" "player 2's B (the other console's pad): green on both"
+expect "[ \"\$(pix $H/dump/flip00830.ppm 960 965)\" = 26,24,48 ]" "the other console in its pause menu: the host's game waits, and says so"
+expect "! grep -q 'the game differs' $H/root/logs/boot.log && grep -q '0 resync(s)' $H/root/logs/boot.log" "the two never disagreed (the state checksums compared once a second)"
+expect "grep -q 'stopped: The host closed the session' $J/root/logs/boot.log && grep -q 'game is back as it was before the session' $J/root/logs/boot.log" "the host quits: the other console is told, and gets its own game back"
+# (as group 27: only texts with words count; "4:3" and the like pass through)
+grep -E '[A-Za-z]{2}' "$J/missing.txt" >"$J/untranslated.txt" 2>/dev/null
+expect "grep -q 'O anfitrião encerrou a sessão.' $J/root/logs/boot.log && [ ! -s $J/untranslated.txt ]" "Portuguese: every text shown is translated, the netplay screen's and messages included ($(tr '\n' '|' <"$J/untranslated.txt" 2>/dev/null))"
+expect "! grep -q 'runtime error\|AddressSanitizer' $H/out.txt $J/out.txt" "no sanitizer reports"
+
+# three consoles' worth of players: the host brings two controllers (players 1 and 2), the other is player 3 on the
+# multitap; the host loads a state during the session and the other gets it; the other's battery save stays its own
+H=$(newroot t45h3); J=$(newroot t45j3); X=$(newroot t45x)
+python3 tests/make_test_rom.py "$H/root/roms/np.sfc" netplay >/dev/null
+cp "$H/root/roms/np.sfc" "$J/root/roms/np.sfc"
+NPORT=$((NPORT + 1))
+printf 'netplay_port=%d\nnetplay_players=2\n' $NPORT >>"$H/root/snes9x-ps5.ini"
+printf 'netplay_port=%d\nnetplay_address=127.0.0.1\n' $NPORT >>"$J/root/snes9x-ps5.ini"
+L2UP=$(printf %x $((0x$L2 | 0x$UP))); L2DOWN=$(printf %x $((0x$L2 | 0x$DOWN)))
+HPAD="0:0;$(npmenu 60 'press DOWN 4
+press CROSS');380:$L2UP;382:0$(nphold 400 480 $CROSS);700:$L2DOWN;702:0$(npquit 1100)"
+JPAD="0:0;$(npmenu 60 'press DOWN 5
+press CROSS')$(nphold 600 680 $CROSS);800:$L2DOWN;802:0$(npquit 1000)"
+npstart "$H" "$HPAD" "540,640" "$H/root/roms/np.sfc" SNES9X_HOST_PADS=2 SNES9X_HOST_PAD2="0:0;500:4000;580:0"
+sleep 0.3
+npstart "$J" "$JPAD" "640" "$J/root/roms/np.sfc"
+wait
+expect "[ \"\$(cat $H/rc.txt)\" = 0 ] && [ \"\$(cat $J/rc.txt)\" = 0 ]" "two players on the host and one on the other: both exit 0"
+expect "grep -q 'playing: player(s) 1 to 2 here, epoch 1, multitap on' $H/root/logs/boot.log && grep -q 'playing: player(s) 3 to 3 here, epoch 1, multitap on' $J/root/logs/boot.log && grep -q 'port 2: multitap' $J/root/logs/boot.log" "players 1-2 on the host, 3 on the other, the multitap plugged in on both"
+expect "[ \"\$(pix $H/dump/flip00540.ppm 960 540)\" = 0,255,0 ]" "the host's second controller is player 2 (green)"
+expect "[ \"\$(pix $H/dump/flip00640.ppm 960 540)\" = 0,0,255 ] && [ \"\$(pix $J/dump/flip00640.ppm 960 540)\" = 0,0,255 ]" "the other console's controller is player 3, on the multitap (blue on both)"
+expect "grep -q 'load state 0 .*: ok' $H/root/logs/boot.log && grep -q 'epoch 2 (the host.s game changed)' $H/root/logs/boot.log && grep -q 'epoch 2: the host.s state loaded' $J/root/logs/boot.log" "the host loads a state: every console gets it"
+expect "grep -q 'load state 0: refused, netplay' $J/root/logs/boot.log && grep -q 'Netplay: only the host can load a state' $J/root/logs/boot.log" "the other console can't load one (and says so)"
+expect "grep -q 'Player 3 left the game' $H/root/logs/boot.log && grep -q 'hosting: nobody else in (a console left)' $H/root/logs/boot.log" "it quits first: the host says player 3 left, and plays on alone"
+expect "! grep -q 'the game differs' $H/root/logs/boot.log && ! grep -q 'runtime error\|AddressSanitizer' $H/out.txt $J/out.txt" "no disagreement, no sanitizer reports"
+
+# a battery save: the console that joined plays the host's save, and keeps its own (an "sram" ROM: 2 KiB of battery RAM)
+H=$(newroot t45hs); J=$(newroot t45js)
+python3 tests/make_test_rom.py "$H/root/roms/save.sfc" sram >/dev/null
+cp "$H/root/roms/save.sfc" "$J/root/roms/save.sfc"
+mkdir -p "$H/root/saves" "$J/root/saves"
+python3 -c "import sys; b = bytearray(2048); b[1] = 0x11; open(sys.argv[1], 'wb').write(b)" "$H/root/saves/save.srm"
+python3 -c "import sys; b = bytearray(2048); b[1] = 0x99; open(sys.argv[1], 'wb').write(b)" "$J/root/saves/save.srm"
+NPORT=$((NPORT + 1))
+printf 'netplay_port=%d\n' $NPORT >>"$H/root/snes9x-ps5.ini"
+printf 'netplay_port=%d\nnetplay_address=127.0.0.1\n' $NPORT >>"$J/root/snes9x-ps5.ini"
+npstart "$H" "0:0;$(npmenu 60 'press DOWN 4
+press CROSS')$(npquit 700)" "" "$H/root/roms/save.sfc"
+sleep 0.3
+npstart "$J" "0:0;$(npmenu 60 'press DOWN 5
+press CROSS')$(npquit 500)" "" "$J/root/roms/save.sfc"
+wait
+srm_byte() { python3 -c "import sys; print(open(sys.argv[1], 'rb').read()[1])" "$1" 2>/dev/null; }
+expect "grep -q 'epoch 1: the host.s state loaded' $J/root/logs/boot.log && [ \"\$(srm_byte $J/root/saves/save.srm)\" = 153 ] && [ \"\$(srm_byte $H/root/saves/save.srm)\" = 17 ]" "the console that joined played the host's battery RAM, and its own save is as it was"
+expect "grep -q 'game is back as it was before the session' $J/root/logs/boot.log" "... its game put back before the save was written"
+
+# another game: refused, and the console that asked says why
+H=$(newroot t45hr); J=$(newroot t45jr)
+python3 tests/make_test_rom.py "$H/root/roms/np.sfc" netplay >/dev/null
+python3 tests/make_test_rom.py "$J/root/roms/np.sfc" ntsc >/dev/null
+NPORT=$((NPORT + 1))
+printf 'netplay_port=%d\n' $NPORT >>"$H/root/snes9x-ps5.ini"
+printf 'netplay_port=%d\nnetplay_address=127.0.0.1\n' $NPORT >>"$J/root/snes9x-ps5.ini"
+npstart "$H" "0:0;$(npmenu 60 'press DOWN 4
+press CROSS')$(npquit 500)" "" "$H/root/roms/np.sfc"
+sleep 0.3
+npstart "$J" "0:0;$(npmenu 60 'press DOWN 5
+press CROSS
+wait 60')$(npquit 400)" "" "$J/root/roms/np.sfc"
+wait
+expect "grep -q 'refused (1 rom)' $H/root/logs/boot.log && grep -q 'stopped: The host is playing another game, or another version of it.' $J/root/logs/boot.log" "another game: the host refuses it, the other is told why"
+expect "grep -q '\[netplay\] hosting: nobody else in' $H/root/logs/boot.log && ! grep -q 'epoch 1' $H/root/logs/boot.log" "... and the host's game goes on alone"
+
 echo
 echo "passed $PASS, failed $FAIL  (work dir $WORK)"
 [ $FAIL = 0 ]

@@ -21,7 +21,7 @@
 PS5_PAYLOAD_SDK ?= /opt/ps5-payload-sdk
 PS5_HOST ?= ps5
 PS5_PORT ?= 9021
-VERSION ?= 2.11
+VERSION ?= 2.12
 TITLE_ID ?= PPSA99922
 # where the app looks for its updates (Settings, Updates): this repository's GitHub releases
 UPDATE_REPO ?= MisterTemaki/snes9xPS5
@@ -86,7 +86,7 @@ EMU_SRC := coreorbis/main-boot.cpp \
 	frontend/fe_emu.cpp frontend/fe_menu.cpp frontend/fe_netscreen.cpp frontend/fe_osk.cpp frontend/fe_ui.cpp frontend/fe_settings.cpp frontend/fe_i18n.cpp frontend/fe_text.cpp \
 	frontend/fe_games.cpp frontend/fe_http.cpp frontend/fe_covers.cpp frontend/fe_shelf.cpp frontend/fe_border.cpp frontend/fe_borderimg.cpp frontend/fe_borderfetch.cpp \
 	frontend/fe_prefetch.cpp frontend/fe_coverfetch.cpp frontend/fe_coverworker.cpp frontend/fe_7z.cpp \
-	frontend/fe_ra.cpp frontend/fe_ramenu.cpp frontend/fe_ranet.cpp frontend/fe_rahash.cpp $(NETFS_SRC)
+	frontend/fe_ra.cpp frontend/fe_ramenu.cpp frontend/fe_ranet.cpp frontend/fe_rahash.cpp frontend/fe_netplay.cpp $(NETFS_SRC)
 # the payloads: the helper, and the installer (= helper + install)
 # (the helper also downloads the covers in the background: fe_coverworker.cpp, with the app's HTTPS code; 2.10:
 # ProsperoAppPlace.cpp, where the console runs the app from, reads the mount table there -- statfs / getfsstat, from
@@ -609,6 +609,19 @@ test-ra-hash: $(RA_HASH_TEST)
 
 test: test-ra-hash
 .PHONY: test-ra-hash
+
+# 2.12: netplay (frontend/fe_netplay.cpp) over real TCP on 127.0.0.1: up to four consoles in one process, against the
+# same pads played without the network
+NETPLAY_TEST := $(HOST_OUT)/test-netplay
+NETPLAY_TEST_OBJ := $(patsubst %.cpp,$(HOST_OUT)/port/%.o,tests/test_netplay.cpp frontend/fe_netplay.cpp)
+$(NETPLAY_TEST): $(NETPLAY_TEST_OBJ)
+	$(HOST_CXX) $(HOST_SAN) -o $@ $^ -lpthread
+
+test-netplay: $(NETPLAY_TEST)
+	$(NETPLAY_TEST)
+
+test: test-netplay
+.PHONY: test-netplay
 
 clean:
 	rm -rf build

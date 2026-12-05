@@ -31,6 +31,10 @@ struct Settings
 	// 2.11: RetroAchievements' hardcore mode (fe_ra.h), on unless the player turns it off, as RetroAchievements asks. It
 	// changes nothing until a RetroAchievements account is logged in.
 	bool ra_hardcore = true;
+	// 2.12: netplay (fe_netplay.h): the host's address to join, the TCP port, and how many players this console brings
+	std::string netplay_address;
+	int netplay_port = 55435;
+	int netplay_players = 1; // 1-4: this console's controllers 1 to n
 
 	void Load();
 	void Save() const;

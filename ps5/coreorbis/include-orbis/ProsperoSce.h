@@ -157,6 +157,9 @@ int sceNetPoolDestroy(int pool);
 int sceNetCtlInit(void);
 void sceNetCtlTerm(void);
 int sceNetCtlGetState(int* state); // 3: IP address obtained
+// 2.12: SceNetCtlInfo is a union (its biggest member a 256-byte name); the IP address (code 14) is a C string in it
+#define SCE_NET_CTL_INFO_IP_ADDRESS 14
+int sceNetCtlGetInfo(int code, void* info);
 int sceSslInit(size_t pool_size);
 int sceSslTerm(int ctx);
 int sceHttp2Init(int net_pool, int ssl_ctx, size_t pool_size, int max_requests);

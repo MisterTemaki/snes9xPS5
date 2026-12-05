@@ -3,6 +3,8 @@
 
 #include "fe_ui.h"
 
+#include "fe_emu.h"
+
 #include "fe_ra.h"
 #include "fe_settings.h"
 #include "fe_shortcuts.h"
@@ -84,6 +86,7 @@ void Present()
 {
 	ps5video::Present(0, 0, 0, 0, true);
 	ra::Pump(); // 2.11: the RetroAchievements answers, on every menu screen
+	emu::NetplayPoll(); // 2.12: and the other consoles of a netplay session
 }
 
 void Header(const char* subtitle)

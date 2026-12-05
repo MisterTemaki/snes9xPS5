@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <cstdint>
 #include <string>
+
+#include "fe_netplay.h"
 
 namespace emu
 {
@@ -59,4 +62,19 @@ void Osd(const char* fmt, ...) __attribute__((format(printf, 1, 2))); // message
 void RedrawLastFrame();
 // Menus closed: held navigation/shortcut buttons must not reach the SNES until all are released.
 void AfterMenu();
+
+// 2.12: netplay (fe_netplay.h), started from the pause menu with a game running. Up to four players on up to four
+// consoles: the host's game goes to every console that joins; players is how many controllers of this console play.
+// During a session the cheats are off, only the host loads states or resets (every console then gets its game), the
+// host's Super FX clock applies, and a console that joined writes no battery save and gets its own game back after.
+bool NetplayHost(uint16_t port, int players);
+bool NetplayJoin(const std::string& address, uint16_t port, int players);
+void NetplayStop();
+bool NetplayActive();
+bool NetplayIsHost();
+const netplay::Status& NetplayStatus();
+std::string NetplayError();   // why the last session stopped or couldn't start, translated ("" if nothing to say)
+std::string NetplayRefusal(); // why a session can't start now (English, for fe::T), "" when it can
+void NetplayPoll();           // the menus, every frame: the other consoles keep being answered
+std::string NetplayLocalAddress(); // this console's IPv4 address on its network ("" when unknown)
 } // namespace emu

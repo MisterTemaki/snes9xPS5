@@ -2,6 +2,8 @@
 // whole port (main-boot, shims, frontend, core) runs unchanged in the tests.
 //
 //   SNES9X_HOST_PAD="frame:hexbuttons[;frame:hexbuttons...]"  pad 1 script (by flip count)
+//   SNES9X_HOST_PADS=n (2.12)                                 n signed-in users, each with a pad (default 1)
+//   SNES9X_HOST_PAD2..4 (2.12)                                the other pads' scripts, as SNES9X_HOST_PAD
 //   SNES9X_HOST_DUMP="frame[,frame...]"                       flips to save as PPM (de-tiled)
 //   SNES9X_HOST_DUMP_DIR=dir                                  where (default .)
 //   SNES9X_HOST_MAX_FLIPS=n                                   abort after n flips (a hang guard)
@@ -11,6 +13,7 @@
 
 #include "ProsperoSce.h"
 
+#include <algorithm>
 #include <atomic>
 #include <mutex>
 #include <chrono>
@@ -31,6 +34,8 @@ int g_w = 0, g_h = 0;
 std::atomic<uint64_t> g_flips{0};
 std::atomic<uint64_t> g_audio_frames{0};
 std::map<uint64_t, uint32_t> g_script;
+std::map<uint64_t, uint32_t> g_scripts_more[3]; // 2.12: pads 2 to 4
+int g_pads = 1;
 std::set<uint64_t> g_dumps;
 bool g_inited = false;
 
@@ -39,6 +44,31 @@ void InitEnv()
 	if (g_inited)
 		return;
 	g_inited = true;
+	auto parse = [](const char* s, std::map<uint64_t, uint32_t>& script) {
+		std::string str = s;
+		size_t pos = 0;
+		while (pos < str.size())
+		{
+			size_t end = str.find(';', pos);
+			if (end == std::string::npos)
+				end = str.size();
+			const std::string item = str.substr(pos, end - pos);
+			const size_t colon = item.find(':');
+			if (colon != std::string::npos)
+				script[strtoull(item.substr(0, colon).c_str(), nullptr, 10)] =
+					uint32_t(strtoul(item.substr(colon + 1).c_str(), nullptr, 16));
+			pos = end + 1;
+		}
+	};
+	if (const char* n = getenv("SNES9X_HOST_PADS"))
+		g_pads = std::max(1, std::min(4, atoi(n)));
+	for (int i = 0; i < 3; i++)
+	{
+		char name[32];
+		snprintf(name, sizeof(name), "SNES9X_HOST_PAD%d", i + 2);
+		if (const char* s = getenv(name))
+			parse(s, g_scripts_more[i]);
+	}
 	if (const char* s = getenv("SNES9X_HOST_PAD"))
 	{
 		std::string str = s;
@@ -308,26 +338,35 @@ static bool PadShared()
 	const char* e = getenv("SNES9X_HOST_PAD_SHARED");
 	return e && *e && strcmp(e, "0") != 0;
 }
-int scePadOpen(int, int, int, void*)
+// user 0x10000001 + i has pad i (2.12: SNES9X_HOST_PADS users)
+int scePadOpen(int user, int, int, void*)
 {
+	const int i = user - 0x10000001;
+	if (i > 0 && i < 4)
+		return 0x100 + i;
 	return PadShared() ? SCE_PAD_ERROR_ALREADY_OPENED : 0x100;
 }
-int scePadGetHandle(int, int, int)
+int scePadGetHandle(int user, int, int)
 {
+	const int i = user - 0x10000001;
+	if (i > 0 && i < 4)
+		return 0x100 + i;
 	return PadShared() ? (int)0x809b0081 : 0x100;
 }
 int scePadReadState(int handle, ScePadData* data)
 {
 	InitEnv();
-	if (handle != (PadShared() ? (int)0x809b0081 : 0x100))
+	const int extra = handle - 0x100; // pads 2 to 4: 1 to 3
+	if (handle != (PadShared() ? (int)0x809b0081 : 0x100) && !(extra >= 1 && extra < g_pads))
 		return (int)0x80920003; // invalid handle
 	memset(data, 0, sizeof(*data));
 	data->connected = 1;
 	data->leftStick.x = data->leftStick.y = 128;
 	data->rightStick.x = data->rightStick.y = 128;
 	const uint64_t now = g_flips.load();
-	auto it = g_script.upper_bound(now);
-	if (it != g_script.begin())
+	const std::map<uint64_t, uint32_t>& script = extra >= 1 && extra < 4 ? g_scripts_more[extra - 1] : g_script;
+	auto it = script.upper_bound(now);
+	if (it != script.begin())
 		data->buttons = std::prev(it)->second;
 	return 0;
 }
@@ -351,8 +390,9 @@ int sceUserServiceGetForegroundUser(int32_t* user)
 }
 int sceUserServiceGetLoginUserIdList(int32_t users[4])
 {
-	users[0] = 0x10000001;
-	users[1] = users[2] = users[3] = -1;
+	InitEnv();
+	for (int i = 0; i < 4; i++)
+		users[i] = i < g_pads ? 0x10000001 + i : -1;
 	return 0;
 }
 
@@ -361,6 +401,15 @@ int sceNetInit(void) { return 0; }
 int sceNetPoolCreate(const char*, int, int) { return 1; }
 int sceNetPoolDestroy(int) { return 0; }
 int sceNetCtlInit(void) { return 0; }
+// 2.12: SNES9X_HOST_NETCTL_IP=a.b.c.d answers the IP address; otherwise an error (the caller then asks the route)
+int sceNetCtlGetInfo(int code, void* info)
+{
+	const char* ip = getenv("SNES9X_HOST_NETCTL_IP");
+	if (code != 14 || !ip || !*ip)
+		return (int)0x80412102;
+	strncpy(static_cast<char*>(info), ip, 15);
+	return 0;
+}
 void sceNetCtlTerm(void) {}
 int sceNetCtlGetState(int* state)
 {
