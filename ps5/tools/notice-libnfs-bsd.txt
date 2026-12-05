@@ -1,8 +1,17 @@
 libnfs's generated RPC code built into the app (mount/, nfs/, nfs4/, nlm/, nsm/, portmap/ and rquota/: libnfs-raw-*.c),
-under the BSD 2-Clause licence (third_party/libnfs/LICENCE-BSD.txt), as each of those files states:
+under the BSD 2-Clause licence (third_party/libnfs/LICENCE-BSD.txt, as libnfs's COPYING says of all of them).
+
+All but nfs4's state:
 
 Copyright (c) 2014, Ronnie Sahlberg
 All rights reserved.
+
+nfs4/libnfs-raw-nfs4.c, generated from nfs4_prot.x (the XDR of RFC 3530), states:
+
+Copyright (C) The Internet Society (1998,1999,2000,2001,2002).
+All Rights Reserved.
+
+The licence:
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
