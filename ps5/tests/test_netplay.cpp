@@ -45,7 +45,8 @@ struct Machine
 	size_t filler = 4096; // the state's size (as a real game's would be)
 	bool multitap = false;
 	int players = 0;
-	int corrupt_at = -1; // a fault: this machine adds one to an accumulator once, at this frame (a desynchronization)
+	int corrupt_at = -1; // a fault: this machine adds one to an accumulator whenever it runs this frame (a desynchronization
+	                     // that a replay of the frame doesn't heal)
 	std::map<uint32_t, std::vector<uint32_t>> seen; // the latest result of each frame (replays overwrite)
 	uint64_t visible = 0, replayed = 0;
 
@@ -55,10 +56,7 @@ struct Machine
 		for (int i = 0; i < 4; i++)
 			acc[i] = acc[i] * 2654435761u + p[size_t(i)] + frame * (i + 1);
 		if (int(frame) == corrupt_at)
-		{
 			acc[0]++;
-			corrupt_at = -1;
-		}
 		seen[frame] = {acc[0], acc[1], acc[2], acc[3]};
 	}
 	bool Save(netplay::State& s) const
@@ -100,6 +98,7 @@ struct Peer
 	uint32_t seed = 0;
 	std::vector<std::string> log;
 	int setups = 0;
+	uint64_t rans = 0; // Advance calls that ran a frame
 	Machine at_load; // the machine as the host's state left it (the last one loaded)
 
 	Peer()
@@ -135,7 +134,10 @@ struct Peer
 		Pad pads[4] = {};
 		for (int k = 0; k < local; k++)
 			pads[k] = PadFor(st.first_local + k, st.frame, seed);
-		return s->Advance(pads);
+		const netplay::Result r = s->Advance(pads);
+		if (r == netplay::Result::Ran)
+			rans++;
+		return r;
 	}
 	bool Logged(const char* part) const
 	{
@@ -252,7 +254,9 @@ void TwoConsoles()
 	Check(hs.resyncs == 0, "... and the consoles never disagreed");
 	Check(SameAsOffline({&host, &joiner}, start, 3, 560, [](int i, uint32_t f) { return PadFor(i, f, i == 0 ? 11 : 22); }),
 		"... every frame equals the same pads played without the network");
-	Check(joiner.machine.replayed > 0 || host.machine.replayed > 0, "... the replays were not shown");
+	Check(host.machine.visible == host.rans && joiner.machine.visible == joiner.rans && joiner.rans == js.frame &&
+			host.machine.replayed == hs.replayed && joiner.machine.replayed == js.replayed,
+		"... one frame shown per frame run, the replays never shown");
 	joiner.s->Stop();
 	Drive({&host}, [&] { return host.s->GetStatus().phase == netplay::Phase::Listening; }, 5, 0);
 	Check(host.s->GetStatus().phase == netplay::Phase::Listening && host.s->GetStatus().event > 0 &&

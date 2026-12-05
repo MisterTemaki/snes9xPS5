@@ -231,7 +231,7 @@ notification of the app to Spanish (Español), Portuguese (Brazil) (Português (
    nc -q0 PS5_IP 9021 < Snes9xPS5-v2.12.elf
    ```
    It installs the app in `/data/homebrew/PPSA99922/` (`eboot.bin`, `sce_module/libc.prx`, `param.json`, the
-   icon and the backgrounds), shows **"Snes9x PS5 2.11 installed. Open it from the Snes9x PS5 icon on the home
+   icon and the backgrounds), shows **"Snes9x PS5 2.12 installed. Open it from the Snes9x PS5 icon on the home
    screen."** and stays running as the helper.
 2. **Open the Snes9x PS5 icon.** The game shelf appears and the controller works.
 3. **Copy your ROMs** (`.sfc .smc .swc .fig .bs .st .zip .7z .gz`) to `/data/snes9x/roms`, over FTP for example, or
@@ -600,8 +600,8 @@ more than eight frames behind.
   goes on. A console that leaves frees its player for someone else.
 - **Pausing:** the pause menu on any console pauses the game on all of them ("Netplay: paused on another console")
   until everyone has resumed.
-- **Staying in step:** every second the consoles compare a checksum of the game. If they ever disagree, the host sends
-  its game again ("The consoles disagreed: the game was synchronized again").
+- **Staying in step:** about once a second (every 60 frames) the consoles compare a checksum of the game. If they ever
+  disagree, the host sends its game again ("The consoles disagreed: the game was synchronized again").
 - **States and reset:** only the host loads a state or resets the game, and every console then gets it. Anyone can save
   a state of the session's game, in their own slots.
 - **Turned off:** cheats and fast forward are off, and the host's Super FX clock applies.
@@ -618,23 +618,30 @@ On the same home network, the host's local address is enough. Across the interne
   The others then enter the host's public IP address.
 - A VPN puts the consoles on one network (a router's VPN, for example).
 
-There is no lobby, no relay server and no automatic port opening (UPnP). The connection is not encrypted, so play with
-people you know. Each 16 ms of round trip means about one frame run again when a press changes. Up to eight frames are
+There is no lobby, no relay server and no automatic port opening (UPnP). The connection is not encrypted, and the
+consoles that join take the game the host sends them as it comes: a host running a modified app could make their app
+crash or show them something else. So play with people you know. Each 16 ms of round trip means about one frame run again when a press changes. Up to eight frames are
 guessed ahead; past that, the game waits.
 
 **What every console must share**
 
 - The same Snes9x PS5 version (the same ELF), the same ROM and the same region.
 - The same snes9x.conf settings that change how a game runs: sound interpolation, VRAM access, the echo buffer, HDMA
-  timing, game fixes, CPU timing and overclock, Super FX cycles, and Up + Down. A console that differs is refused, and
-  told the first setting that differs.
-- For MSU-1 games, the same `.msu` and track files on every console. These are not compared.
+  timing, game fixes, CPU timing and overclock, Super FX cycles, Up + Down, sprites per line, and a memory map forced
+  for the ROM (LoROM, HiROM, interleaved...). A console that differs is refused, and told the first setting that
+  differs.
+- For MSU-1 games, the same `.msu` and track files on every console. A console without them is refused; their
+  contents are not compared, so different files make the consoles disagree.
+
+Games with a clock chip (S-RTC or SPC7110's clock, as in Daikaijuu Monogatari II and Far East of Eden Zero) can't be
+played over the network: they read each console's own time. Netplay refuses them.
 
 It does not connect to RetroArch or to other emulators: the protocol is Snes9x PS5's own.
 
 **Not yet tried on two PS5 consoles.** It was tested on Linux:
 
-- two and three copies of the app on one machine, through the menus with the keyboard;
+- two and three copies of the app on one machine, through the menus with the keyboard, frames run again in Snes9x
+  itself (an MSU-1 game included) without the copies ever disagreeing;
 - a test over the network connection to the same machine with up to four consoles, frame by frame against the same pads
   played without the network.
 

@@ -90,9 +90,9 @@ bool Nonblocking(int fd)
 	if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0)
 		return false;
 #ifdef SO_NOSIGPIPE
+	// best effort: sends use MSG_NOSIGNAL where there is one, and the app ignores SIGPIPE (ProsperoCrash.cpp)
 	int yes = 1;
-	if (setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &yes, sizeof(yes)) < 0)
-		return false;
+	setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &yes, sizeof(yes));
 #endif
 	return true;
 }
@@ -131,6 +131,8 @@ struct Conn
 			return false;
 		if (body.size() > kMaxState + kSmall || tx.size() - sent + body.size() + kHeader > 4 * (kMaxState + kSmall))
 		{
+			// the other end isn't reading: the connection goes (its owner sees fd < 0 and says why)
+			Close();
 			why = "Netplay send queue limit exceeded.";
 			return false;
 		}
@@ -180,26 +182,31 @@ struct Conn
 	template <typename F> bool Receive(F&& on)
 	{
 		size_t budget = 1024 * 1024, messages = 0;
+		bool first = true; // what is already in the buffer (left by a handler that stopped reading) comes first
 		while (fd >= 0 && budget)
 		{
-			uint8_t buffer[16384];
-			const ssize_t n = recv(fd, buffer, std::min(sizeof(buffer), budget), 0);
-			if (n < 0 && Again())
-				break;
-			if (n <= 0)
+			if (!first || rx.empty())
 			{
-				// the other end closed (a close with our data still unread there comes as a reset)
-				why = n == 0 || errno == ECONNRESET ? "closed" : "The netplay connection was lost.";
-				return false;
+				uint8_t buffer[16384];
+				const ssize_t n = recv(fd, buffer, std::min(sizeof(buffer), budget), 0);
+				if (n < 0 && Again())
+					break;
+				if (n <= 0)
+				{
+					// the other end closed (a close with our data still unread there comes as a reset)
+					why = n == 0 || errno == ECONNRESET ? "closed" : "The netplay connection was lost.";
+					return false;
+				}
+				last_rx = Now();
+				budget -= size_t(n);
+				rx.insert(rx.end(), buffer, buffer + n);
+				if (rx.size() > kMaxState + 2 * kSmall)
+				{
+					why = "Netplay receive limit exceeded.";
+					return false;
+				}
 			}
-			last_rx = Now();
-			budget -= size_t(n);
-			rx.insert(rx.end(), buffer, buffer + n);
-			if (rx.size() > kMaxState + 2 * kSmall)
-			{
-				why = "Netplay receive limit exceeded.";
-				return false;
-			}
+			first = false;
 			size_t used = 0;
 			while (rx.size() - used >= kHeader)
 			{
@@ -630,11 +637,19 @@ struct Session::Impl
 			const int fd = accept(listener, reinterpret_cast<sockaddr*>(&from), &size);
 			if (fd < 0)
 				return;
-			if (clients.size() >= kMaxPlayers - 1 || !Nonblocking(fd) || !LowLatency(fd))
+			if (clients.size() >= kMaxPlayers - 1)
 			{
 				close(fd);
 				continue;
 			}
+			if (!Nonblocking(fd))
+			{
+				Log("[netplay] a connection couldn't be made nonblocking: errno %d (%s)", errno, strerror(errno));
+				close(fd);
+				continue;
+			}
+			if (!LowLatency(fd)) // best effort: the pads go out a little later without it
+				Log("[netplay] TCP_NODELAY refused: errno %d (%s)", errno, strerror(errno));
 			std::unique_ptr<Client> c(new Client);
 			c->c.fd = fd;
 			c->c.last_rx = c->c.last_tx = c->since = Now();
@@ -910,6 +925,8 @@ struct Session::Impl
 			local_mask = body[0];
 			host.big_ok = true;
 			SetPhase(Phase::Synchronizing);
+			if (st.paused_local) // paused since it asked to join (the Netplay screen is open): the others wait for it
+				host.Queue(PauseMsg, State{1});
 			Log("[netplay] in: player(s) %x, waiting for the game's state", unsigned(local_mask));
 			return true;
 		}
@@ -1038,11 +1055,8 @@ struct Session::Impl
 					Fail("Could not connect. Check the host's IP address, the port, and the host's router.");
 					return;
 				}
-				if (!LowLatency(host.fd))
-				{
-					Fail("Could not configure low-latency netplay.");
-					return;
-				}
+				if (!LowLatency(host.fd)) // best effort, as on the host
+					Log("[netplay] TCP_NODELAY refused: errno %d (%s)", errno, strerror(errno));
 				host.last_rx = host.last_tx = now;
 				SetPhase(Phase::Handshake);
 				State hello;
@@ -1081,6 +1095,11 @@ struct Session::Impl
 		if (!host.Flush())
 		{
 			Fail("The netplay connection was lost.");
+			return;
+		}
+		if (host.fd < 0)
+		{
+			Fail(host.why.empty() ? "The netplay connection was lost." : host.why.c_str());
 			return;
 		}
 		if (now - host.last_rx > 20)

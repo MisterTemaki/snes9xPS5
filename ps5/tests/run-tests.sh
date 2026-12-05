@@ -477,10 +477,10 @@ python3 tests/make_test_rom.py "$T/root/roms/Alpha (USA).sfc" ntsc >/dev/null
 TRIANGLE=1000; RIGHT=20
 rc=$(run "$T" "0:0;30:$TRIANGLE;32:0;40:$RIGHT;42:0;46:$RIGHT;48:0;52:$RIGHT;54:0;60:$CIRCLE;62:0;70:$OPTIONS;72:0;80:$CROSS;82:0" "50")
 expect "grep -q '^shader=3$' $T/root/snes9x-ps5.ini" "the settings screen's Shader row is saved (shader=0 -> 3)"
-# in a game: L3 + R3, Down six times (Save, Load, Slot, Cheats, Shortcuts, Shader), Right -> CRT Easymode style
+# in a game: L3 + R3, Down seven times (Save, Load, Slot, Cheats, Shortcuts, Netplay, Shader), Right -> CRT Easymode style
 T=$(newroot t16p)
 python3 tests/make_test_rom.py "$T/root/roms/test.sfc" ntsc >/dev/null
-rc=$(run "$T" "0:0;60:$L3R3;65:0;80:$DOWN;82:0;86:$DOWN;88:0;92:$DOWN;94:0;98:$DOWN;100:0;104:$DOWN;106:0;110:$DOWN;112:0;120:$RIGHT;122:0;130:$CIRCLE;132:0;$(QUITAT 200)" "" "$T/root/roms/test.sfc")
+rc=$(run "$T" "0:0;60:$L3R3;65:0;80:$DOWN;82:0;86:$DOWN;88:0;92:$DOWN;94:0;98:$DOWN;100:0;104:$DOWN;106:0;110:$DOWN;112:0;116:$DOWN;118:0;126:$RIGHT;128:0;136:$CIRCLE;138:0;$(QUITAT 200)" "" "$T/root/roms/test.sfc")
 expect "[ $rc = 0 ] && grep -q '^shader=1$' $T/root/snes9x-ps5.ini" "the pause menu's Shader row changes it in the game (saved)"
 expect "grep -q 'shader CRT Easymode style' $T/root/logs/boot.log && [ \$(grep -c '\[video\] picture' $T/root/logs/boot.log) -le 4 ]" "the game is drawn through it; the menu doesn't flood boot.log"
 expect "! grep -q 'runtime error\|AddressSanitizer' $T/out.txt" "no sanitizer reports"
@@ -1346,12 +1346,12 @@ rc=$(run "$T" "0:0;30:$TRIANGLE;32:0;40:$DOWN;42:0;46:$DOWN;48:0;52:$RIGHT;54:0;
 expect "[ $rc = 0 ] && grep -q '^border=0$' $T/root/snes9x-ps5.ini" "Right again wraps round to Off (border=0)"
 rc=$(run "$T" "0:0;30:$TRIANGLE;32:0;40:$DOWN;42:0;46:$DOWN;48:0;52:$LEFT;54:0;60:$CIRCLE;62:0;70:$OPTIONS;72:0;80:$CROSS;82:0" "")
 expect "[ $rc = 0 ] && grep -q '^border=2$' $T/root/snes9x-ps5.ini" "and Left from Off wraps to Default frame (border=2)"
-# e. the pause menu has the row too (Resume, Save, Load, Slot, Cheats, Shortcuts, Shader, Aspect ratio, Border: Down eight times) and it works at once
+# e. the pause menu has the row too (Resume, Save, Load, Slot, Cheats, Shortcuts, Netplay, Shader, Aspect ratio, Border: Down nine times) and it works at once
 T=$(newroot t35e)
 python3 tests/make_test_rom.py "$T/root/roms/test.sfc" ntsc >/dev/null
 mkborder "$T/root/borders/games/test.png"
 pad="0:0;60:$L3R3;65:0"; t=80
-for i in 1 2 3 4 5 6 7 8; do pad="$pad;$t:$DOWN;$((t + 2)):0"; t=$((t + 6)); done
+for i in 1 2 3 4 5 6 7 8 9; do pad="$pad;$t:$DOWN;$((t + 2)):0"; t=$((t + 6)); done
 rc=$(run "$T" "$pad;$((t + 6)):$RIGHT;$((t + 8)):0;$((t + 16)):$CIRCLE;$((t + 18)):0;$(QUITAT $((t + 70)))" "50,$((t + 60))" "$T/root/roms/test.sfc")
 expect "[ $rc = 0 ] && grep -q '^border=1$' $T/root/snes9x-ps5.ini" "the pause menu's Border row sets Auto (border=1, saved)"
 expect "$CHECK $T/dump/flip00050.ppm 100 540 0 0 0 >/dev/null" "before: no border"
@@ -1380,14 +1380,14 @@ for mode in "3 104 59 1816 1022 16:9" "1 367 21 1553 1059 8:7" "2 448 92 1472 98
 	expect "grep -q '\[border\] test -> test.png (own file): window $2,$3 $(($4 - $2))x$(($5 - $3))' $T/root/logs/boot.log" "aspect=$1: boot.log names the fitted window"
 	expect "! grep -q 'runtime error\|AddressSanitizer' $T/out.txt" "no sanitizer reports"
 done
-# g. the pause menu's Aspect ratio row (Down seven times) changes it while the game runs: 4:3 -> 8:7 (Right, one flip: picking the border
+# g. the pause menu's Aspect ratio row (Down eight times) changes it while the game runs: 4:3 -> 8:7 (Right, one flip: picking the border
 # takes longer than the key repeat's delay on the host, which would step again), the border follows at once
 T=$(newroot t35g)
 python3 tests/make_test_rom.py "$T/root/roms/test.sfc" ntsc >/dev/null
 mkborder "$T/root/borders/games/test.png"
 echo "border=1" >>"$T/root/snes9x-ps5.ini"
 pad="0:0;60:$L3R3;65:0"; t=80
-for i in 1 2 3 4 5 6 7; do pad="$pad;$t:$DOWN;$((t + 2)):0"; t=$((t + 6)); done
+for i in 1 2 3 4 5 6 7 8; do pad="$pad;$t:$DOWN;$((t + 2)):0"; t=$((t + 6)); done
 rc=$(run "$T" "$pad;$((t + 6)):$RIGHT;$((t + 7)):0;$((t + 16)):$CIRCLE;$((t + 18)):0;$(QUITAT $((t + 70)))" "50,$((t + 60))" "$T/root/roms/test.sfc")
 expect "[ $rc = 0 ] && grep -q '^aspect=1$' $T/root/snes9x-ps5.ini" "the pause menu's Aspect ratio row sets 8:7 (aspect=1, saved)"
 expect "border_around $T/dump/flip00050.ppm" "before: the 4:3 window"
@@ -1479,7 +1479,7 @@ for L in 1 2 3 4; do
 	pad="$pad;$f:$DOWN;$((f + 2)):0;$((f + 8)):$CROSS;$((f + 10)):0"; f=$((f + 20))
 	for i in $(seq 1 3); do pad="$pad;$f:$DOWN;$((f + 2)):0"; f=$((f + 6)); done
 	pad="$pad;$f:$CROSS;$((f + 2)):0;$((f + 20)):$CIRCLE;$((f + 22)):0"; f=$((f + 30))
-	for i in $(seq 1 16); do pad="$pad;$f:$DOWN;$((f + 2)):0"; f=$((f + 6)); done # to Quit Snes9x
+	for i in $(seq 1 17); do pad="$pad;$f:$DOWN;$((f + 2)):0"; f=$((f + 6)); done # to Quit Snes9x
 	pad="$pad;$((f + 4)):$CROSS;$((f + 6)):0"
 	rm -f $T/missing.txt
 	rc=$(SNES9X_HOST_I18N_MISSING=$T/missing.txt run "$T" "$pad" "")
@@ -2407,7 +2407,7 @@ ra_stop
 ra_setup t44d
 ra_token
 ra_server; ra_helper
-rc=$(RA_CLOCK=60 rarun "$T" "0:0;$(B_HOLD 100 160);$(PAUSE_DOWN 330 6);380:$CROSS;382:0;440:$CIRCLE;442:0;470:$CIRCLE;472:0;520:$L3R3;522:0;530:$UP;532:0;540:$CROSS;542:0" "150,360,420" "$T/root/roms/RA Test.sfc")
+rc=$(RA_CLOCK=60 rarun "$T" "0:0;$(B_HOLD 100 160);$(PAUSE_DOWN 330 7);380:$CROSS;382:0;440:$CIRCLE;442:0;470:$CIRCLE;472:0;520:$L3R3;522:0;530:$UP;532:0;540:$CROSS;542:0" "150,360,420" "$T/root/roms/RA Test.sfc")
 expect "[ $rc = 0 ]" "a game: exit code 0 (got $rc)"
 expect "[ \$(ra_req r=login2 token_ok=True) = 1 ] && grep -q 'logging in as Tester with the saved token' $T/root/logs/boot.log" "the saved token logs in at start, quietly"
 expect "[ \$(ra_req r=achievementsets m=$RA_HASH) = 1 ] && [ \$(ra_req r=startsession g=4321 h=1) = 1 ]" "the game identified by its hash ($RA_HASH), its set loaded, a hardcore session started"
@@ -2480,9 +2480,9 @@ ra_setup t44f3
 ra_token
 echo "ra_hardcore=0" >>"$T/root/snes9x-ps5.ini"
 ra_server; ra_helper
-# pause -> Hardcore mode (8th row) on; resume; L2+Down refused; pause -> off; L2+Down loads
-HC="$(PAUSE_DOWN 200 7);260:$CROSS;262:0;280:$CIRCLE;282:0"
-HC2="$(PAUSE_DOWN 400 7);460:$CROSS;462:0;480:$CIRCLE;482:0"
+# pause -> Hardcore mode (9th row) on; resume; L2+Down refused; pause -> off; L2+Down loads
+HC="$(PAUSE_DOWN 200 8);260:$CROSS;262:0;280:$CIRCLE;282:0"
+HC2="$(PAUSE_DOWN 400 8);460:$CROSS;462:0;480:$CIRCLE;482:0"
 rc=$(rarun "$T" "0:0;60:$L2UP;62:0;$HC;300:$L2DOWN;302:0;$HC2;500:$L2DOWN;502:0;600:$L3R3;602:0;610:$UP;612:0;620:$CROSS;622:0" "250" "$T/root/roms/RA Test.sfc")
 expect "[ $rc = 0 ] && grep -q 'hardcore on: the game is reset' $T/root/logs/boot.log" "hardcore turned on in a game: the game is reset (RetroAchievements' rule)"
 expect "grep -q 'load state 0: refused, hardcore mode' $T/root/logs/boot.log" "then no state loads"
@@ -2563,7 +2563,7 @@ python3 -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DE
 rm -f "$T/root/roms/RA Test.sfc"
 echo "language=1" >>"$T/root/snes9x-ps5.ini"
 ra_server; ra_helper
-rc=$(SNES9X_HOST_I18N_MISSING=$T/missing.txt rarun "$T" "0:0;$(B_HOLD 100 130);$(PAUSE_DOWN 300 6);340:$CROSS;342:0;380:$CIRCLE;382:0;400:$CIRCLE;402:0;420:$L3R3;422:0;430:$UP;432:0;440:$CROSS;442:0" "" "$T/root/roms/RA Test.zip")
+rc=$(SNES9X_HOST_I18N_MISSING=$T/missing.txt rarun "$T" "0:0;$(B_HOLD 100 130);$(PAUSE_DOWN 290 7);340:$CROSS;342:0;380:$CIRCLE;382:0;400:$CIRCLE;402:0;420:$L3R3;422:0;430:$UP;432:0;440:$CROSS;442:0" "" "$T/root/roms/RA Test.zip")
 expect "[ $rc = 0 ] && [ \$(ra_req r=achievementsets m=$RA_HASH) = 1 ] && [ \$(ra_req r=awardachievement a=101) = 1 ]" "a .zip: identified by the ROM inside (the same hash), and it unlocks"
 expect "grep -q 'notification: Snes9x RA Test | 0 de 4 logros desbloqueados | Modo hardcore' $T/root/logs/boot.log" "Spanish: the start notification translated"
 expect "[ ! -s $T/missing.txt ] || ! grep -q -i 'achiev\|hardcore\|login\|helper\|leaderboard\|RetroAchievements' $T/missing.txt" "Spanish: no RetroAchievements text shown untranslated"
@@ -2674,7 +2674,7 @@ ra_token
 printf 'ra_hardcore=0\nsuperfx_clock=50\n' >>"$T/root/snes9x-ps5.ini"
 printf '[Display]\nGraphicWindows = false\n' >"$T/root/snes9x.conf"
 ra_server; ra_helper
-rc=$(rarun "$T" "0:0;$(PAUSE_DOWN 200 7);260:$CROSS;262:0;280:$CIRCLE;282:0;400:$L3R3;402:0;410:$UP;412:0;420:$CROSS;422:0" "" "$T/root/roms/RA Test.sfc")
+rc=$(rarun "$T" "0:0;$(PAUSE_DOWN 200 8);260:$CROSS;262:0;280:$CIRCLE;282:0;400:$L3R3;402:0;410:$UP;412:0;420:$CROSS;422:0" "" "$T/root/roms/RA Test.sfc")
 expect "[ $rc = 0 ] && grep -q 'graphic windows off (snes9x.conf)' $T/root/logs/boot.log" "softcore: snes9x.conf's graphic windows off applies"
 expect "grep -q 'hardcore on: the game is reset' $T/root/logs/boot.log && grep -q 'hardcore mode: graphic windows on' $T/root/logs/boot.log && grep -q 'hardcore mode: Super FX clock 100%' $T/root/logs/boot.log" "hardcore turned on: graphic windows back on and the Super FX clock at 100% at once"
 ra_stop
@@ -2683,7 +2683,7 @@ ra_token
 printf 'ra_hardcore=0\n' >>"$T/root/snes9x-ps5.ini"
 printf '[ROM]\nPAL = true\n' >"$T/root/snes9x.conf"
 ra_server; ra_helper
-rc=$(rarun "$T" "0:0;$(PAUSE_DOWN 200 7);260:$CROSS;262:0;280:$CIRCLE;282:0;400:$L3R3;402:0;410:$UP;412:0;420:$CROSS;422:0" "" "$T/root/roms/RA Test.sfc")
+rc=$(rarun "$T" "0:0;$(PAUSE_DOWN 200 8);260:$CROSS;262:0;280:$CIRCLE;282:0;400:$L3R3;402:0;410:$UP;412:0;420:$CROSS;422:0" "" "$T/root/roms/RA Test.sfc")
 expect "[ $rc = 0 ] && grep -q '50 fps, PAL' $T/root/logs/boot.log && grep -q 'hardcore not turned on: snes9x.conf forces PAL' $T/root/logs/boot.log && ! grep -q 'the game is reset' $T/root/logs/boot.log" "a game forced to PAL by snes9x.conf: hardcore can't be turned on mid-game (said so), the game isn't reset"
 expect "grep -q 'ra_hardcore=0' $T/root/snes9x-ps5.ini" "and the setting stays off"
 ra_stop
@@ -2872,7 +2872,7 @@ expect "[ \"\$(cat $T/rc.txt)\" = 0 ] && grep -q 'login keyboard open' $T/root/l
 expect "grep -q 'logging in as Tester with a password' $T/root/logs/boot.log && [ \$(ra_req r=login2 u=Tester password_ok=True) = 1 ] && grep -q 'Settings, RetroAchievements: Tester (1234 points)' $T/root/logs/boot.log && ! grep -q 'password login refused' $T/root/logs/boot.log" "then the password login goes through, alone"
 ra_stop
 
-echo "== 45. netplay (2.12): two and three consoles through the menus (the host's address typed on the keyboard), each player's pad on every console, the multitap for a third player, a pause on one console stops all, a state the host loads reaches the others, a console that joined keeps its battery save and gets its game back, another game refused, the texts translated"
+echo "== 45. netplay (2.12): two and three consoles through the menus (the host's address typed on the keyboard), each player's pad on every console, the multitap for a third player, a pause on one console stops all, a state the host loads reaches the others, frames run again (rollback) in the real core without a disagreement, MSU-1 audio included, a console that joined keeps its battery save and gets its game back, another game refused, the texts translated"
 # A console: the app in the background with its own root, at the display's pace (as on a PS5); rc in $t/rc.txt.
 npstart() { # dir pad dumps rom [VAR=value...]
 	local t=$1 pad=$2 dumps=$3 rom=$4
@@ -2894,21 +2894,29 @@ import sys
 d = open(sys.argv[1], 'rb').read()
 p = d.split(b'\n', 3); w, h = map(int, p[1].split()); x, y = int(sys.argv[2]), int(sys.argv[3]); i = (y * w + x) * 3
 print('%d,%d,%d' % tuple(p[3][i:i + 3]))" "$@" 2>/dev/null; }
+# a console's session counts, from boot.log's closing line: rollbacks, then resyncs
+nprb() { local n; n=$(sed -n 's/.*\[netplay\] the session: \([0-9]*\) rollback(s).*/\1/p' "$1" | tail -1); echo "${n:-0}"; }
+nprs() { sed -n 's/.*\[netplay\] the session: .* \([0-9]*\) resync(s).*/\1/p' "$1" | tail -1; }
+# Each console goes by its own flips, and the host starts first (by 0.3 s, about 20 flips, and more under load): a check of
+# the other console's pad on the host is placed well inside the hold. A console's menus flip slower than its game here
+# (about 25 a second under the sanitizers), so the console in a menu falls further behind in flips.
 NPORT=$((40000 + RANDOM % 9000))
 H=$(newroot t45h); J=$(newroot t45j)
 python3 tests/make_test_rom.py "$H/root/roms/np.sfc" netplay >/dev/null
 cp "$H/root/roms/np.sfc" "$J/root/roms/np.sfc"
 printf 'netplay_port=%d\n' $NPORT >>"$H/root/snes9x-ps5.ini"
 printf 'netplay_port=%d\nlanguage=2\n' $NPORT >>"$J/root/snes9x-ps5.ini"
-# the host: Netplay, Host a game; B (player 1) held 400-500; quits at 1100. The other: types the host's address, Join
-# a game; B (player 2) held 600-700; in its pause menu 760-900 (everyone waits); quits after the host left.
+# the host: Netplay, Host a game; B (player 1) held 400-500, tapped at 540 and 580; quits at 1300. The other: types the
+# host's address, Join a game; B (player 2) tapped at 520 and 560, held 600-700, tapped at 720 and 740; in its pause
+# menu 760-860 (everyone waits, then goes on); quits after the host left. (The taps: pads that change, so the console a
+# little ahead guesses wrong and runs frames again.)
 HPAD="0:0;$(npmenu 60 'press DOWN 4
-press CROSS')$(nphold 400 500 $CROSS)$(npquit 1100)"
+press CROSS')$(nphold 400 500 $CROSS)$(nphold 540 550 $CROSS)$(nphold 580 590 $CROSS)$(npquit 1300)"
 JPAD="0:0;$(npmenu 60 'press DOWN
 field 127.0.0.1
 press DOWN 4
-press CROSS')$(nphold 600 700 $CROSS);760:$L3R3;762:0;900:$CIRCLE;902:0$(npquit 1300)"
-npstart "$H" "$HPAD" "450,650,830" "$H/root/roms/np.sfc"
+press CROSS')$(nphold 520 530 $CROSS)$(nphold 560 570 $CROSS)$(nphold 600 700 $CROSS)$(nphold 720 730 $CROSS)$(nphold 740 750 $CROSS);760:$L3R3;762:0;860:$CIRCLE;862:0$(npquit 1500)"
+npstart "$H" "$HPAD" "450,680,860,900,940" "$H/root/roms/np.sfc"
 sleep 0.3
 npstart "$J" "$JPAD" "450,650" "$J/root/roms/np.sfc" SNES9X_HOST_I18N_MISSING="$J/missing.txt"
 wait
@@ -2917,9 +2925,15 @@ expect "grep -q '\[netplay\] hosting on TCP $NPORT' $H/root/logs/boot.log && gre
 expect "grep -q 'netplay_address=127.0.0.1' $J/root/snes9x-ps5.ini && grep -q '\[netplay\] joining 127.0.0.1 on TCP $NPORT' $J/root/logs/boot.log && grep -q '\[netplay\] playing: player(s) 2 to 2 here' $J/root/logs/boot.log" "the other types the host's address on the keyboard and joins as player 2"
 expect "grep -q 'epoch 1: the host.s state loaded' $J/root/logs/boot.log" "... and gets the host's game"
 expect "[ \"\$(pix $H/dump/flip00450.ppm 960 540)\" = 255,0,0 ] && [ \"\$(pix $J/dump/flip00450.ppm 960 540)\" = 255,0,0 ]" "player 1's B (the host's pad): red on both consoles"
-expect "[ \"\$(pix $H/dump/flip00650.ppm 960 540)\" = 0,255,0 ] && [ \"\$(pix $J/dump/flip00650.ppm 960 540)\" = 0,255,0 ]" "player 2's B (the other console's pad): green on both"
-expect "[ \"\$(pix $H/dump/flip00830.ppm 960 965)\" = 26,24,48 ]" "the other console in its pause menu: the host's game waits, and says so"
-expect "! grep -q 'the game differs' $H/root/logs/boot.log && grep -q '0 resync(s)' $H/root/logs/boot.log" "the two never disagreed (the state checksums compared once a second)"
+expect "[ \"\$(pix $H/dump/flip00680.ppm 960 540)\" = 0,255,0 ] && [ \"\$(pix $J/dump/flip00650.ppm 960 540)\" = 0,255,0 ]" "player 2's B (the other console's pad): green on both"
+box=no
+for f in 00860 00900 00940; do [ "$(pix $H/dump/flip$f.ppm 960 965)" = 26,24,48 ] && box=yes; done
+paused_at=$(sed -n 's/.*\[netplay\] waiting at frame \([0-9]*\): Netplay: paused on another console.*/\1/p' $H/root/logs/boot.log | tail -1)
+ended_at=$(sed -n 's/.*\[netplay\] disconnected (epoch [0-9]*, frame \([0-9]*\),.*/\1/p' $H/root/logs/boot.log | tail -1)
+expect "[ $box = yes ] && [ -n \"$paused_at\" ]" "the other console in its pause menu: the host's game waits, and says why"
+expect "[ -n \"$paused_at\" ] && [ -n \"$ended_at\" ] && [ ${ended_at:-0} -gt $(( ${paused_at:-0} + 60 )) ]" "... and when it is back in the game, both go on (the host waited at frame ${paused_at:-?}, left at ${ended_at:-?})"
+rb=$(( $(nprb $H/root/logs/boot.log) + $(nprb $J/root/logs/boot.log) ))
+expect "[ \"\$(nprs $H/root/logs/boot.log)\" = 0 ] && [ \"\$(nprs $J/root/logs/boot.log)\" = 0 ] && [ $rb -gt 0 ] && ! grep -q 'the game differs' $H/root/logs/boot.log" "frames were run again ($rb rollback(s) on the two) and the two never disagreed (the state checksums compared about once a second)"
 expect "grep -q 'stopped: The host closed the session' $J/root/logs/boot.log && grep -q 'game is back as it was before the session' $J/root/logs/boot.log" "the host quits: the other console is told, and gets its own game back"
 # (as group 27: only texts with words count; "4:3" and the like pass through)
 grep -E '[A-Za-z]{2}' "$J/missing.txt" >"$J/untranslated.txt" 2>/dev/null
@@ -2939,18 +2953,48 @@ HPAD="0:0;$(npmenu 60 'press DOWN 4
 press CROSS');380:$L2UP;382:0$(nphold 400 480 $CROSS);700:$L2DOWN;702:0$(npquit 1100)"
 JPAD="0:0;$(npmenu 60 'press DOWN 5
 press CROSS')$(nphold 600 680 $CROSS);800:$L2DOWN;802:0$(npquit 1000)"
-npstart "$H" "$HPAD" "540,640" "$H/root/roms/np.sfc" SNES9X_HOST_PADS=2 SNES9X_HOST_PAD2="0:0;500:4000;580:0"
+npstart "$H" "$HPAD" "540,660" "$H/root/roms/np.sfc" SNES9X_HOST_PADS=2 SNES9X_HOST_PAD2="0:0;500:4000;580:0"
 sleep 0.3
 npstart "$J" "$JPAD" "640" "$J/root/roms/np.sfc"
 wait
 expect "[ \"\$(cat $H/rc.txt)\" = 0 ] && [ \"\$(cat $J/rc.txt)\" = 0 ]" "two players on the host and one on the other: both exit 0"
 expect "grep -q 'playing: player(s) 1 to 2 here, epoch 1, multitap on' $H/root/logs/boot.log && grep -q 'playing: player(s) 3 to 3 here, epoch 1, multitap on' $J/root/logs/boot.log && grep -q 'port 2: multitap' $J/root/logs/boot.log" "players 1-2 on the host, 3 on the other, the multitap plugged in on both"
 expect "[ \"\$(pix $H/dump/flip00540.ppm 960 540)\" = 0,255,0 ]" "the host's second controller is player 2 (green)"
-expect "[ \"\$(pix $H/dump/flip00640.ppm 960 540)\" = 0,0,255 ] && [ \"\$(pix $J/dump/flip00640.ppm 960 540)\" = 0,0,255 ]" "the other console's controller is player 3, on the multitap (blue on both)"
+expect "[ \"\$(pix $H/dump/flip00660.ppm 960 540)\" = 0,0,255 ] && [ \"\$(pix $J/dump/flip00640.ppm 960 540)\" = 0,0,255 ]" "the other console's controller is player 3, on the multitap (blue on both)"
 expect "grep -q 'load state 0 .*: ok' $H/root/logs/boot.log && grep -q 'epoch 2 (the host.s game changed)' $H/root/logs/boot.log && grep -q 'epoch 2: the host.s state loaded' $J/root/logs/boot.log" "the host loads a state: every console gets it"
 expect "grep -q 'load state 0: refused, netplay' $J/root/logs/boot.log && grep -q 'Netplay: only the host can load a state' $J/root/logs/boot.log" "the other console can't load one (and says so)"
 expect "grep -q 'Player 3 left the game' $H/root/logs/boot.log && grep -q 'hosting: nobody else in (a console left)' $H/root/logs/boot.log" "it quits first: the host says player 3 left, and plays on alone"
 expect "! grep -q 'the game differs' $H/root/logs/boot.log && ! grep -q 'runtime error\|AddressSanitizer' $H/out.txt $J/out.txt" "no disagreement, no sanitizer reports"
+
+# MSU-1: the console that joined plays the host's MSU-1 track from its own files, and frames run again (both consoles'
+# pads change) leave the two in agreement: the track's sample-rate remainder, outside Snes9x's snapshot, goes with each state
+H=$(newroot t45hm); J=$(newroot t45jm)
+for d in "$H" "$J"; do
+	python3 tests/make_test_rom.py "$d/root/roms/Msu Test.sfc" msu >/dev/null
+	: >"$d/root/roms/Msu Test.msu"
+	python3 -c "
+import struct,sys
+pcm=b''.join(struct.pack('<hh',v,v) for v in (4000 if (i//50)%2 else -4000 for i in range(44100)))
+open(sys.argv[1],'wb').write(b'MSU1'+struct.pack('<I',0)+pcm)" "$d/root/roms/Msu Test-1.pcm"
+done
+NPORT=$((NPORT + 1))
+printf 'netplay_port=%d\n' $NPORT >>"$H/root/snes9x-ps5.ini"
+printf 'netplay_port=%d\nnetplay_address=127.0.0.1\n' $NPORT >>"$J/root/snes9x-ps5.ini"
+HPAD="0:0;$(npmenu 60 'press DOWN 4
+press CROSS')$(nphold 300 320 $CROSS)$(nphold 400 420 $CROSS)$(nphold 500 520 $CROSS)$(nphold 600 620 $CROSS)$(npquit 900)"
+JPAD="0:0;$(npmenu 60 'press DOWN 5
+press CROSS')$(nphold 350 370 $CROSS)$(nphold 450 470 $CROSS)$(nphold 550 570 $CROSS)$(nphold 650 670 $CROSS)$(npquit 1100)"
+npstart "$H" "$HPAD" "" "$H/root/roms/Msu Test.sfc"
+sleep 0.3
+npstart "$J" "$JPAD" "" "$J/root/roms/Msu Test.sfc" SNES9X_HOST_AUDIO_STATS=1
+wait
+read -r nz1 nz2 <<<"$(grep '\[host\] audio' "$J/out.txt" | sed 's/.*played, \([0-9]*\) non-zero.*/\1/' | sed -n '1p;$p' | tr '\n' ' ')"
+nz=$(( ${nz2:-0} - ${nz1:-0} ))
+rb=$(( $(nprb $H/root/logs/boot.log) + $(nprb $J/root/logs/boot.log) ))
+expect "[ \"\$(cat $H/rc.txt)\" = 0 ] && [ \"\$(cat $J/rc.txt)\" = 0 ] && grep -q 'epoch 1: the host.s state loaded' $J/root/logs/boot.log && grep -q 'game is back as it was before the session' $J/root/logs/boot.log" "MSU-1: the other console joins and gets its own game back after the host left"
+expect "[ $nz -gt 200000 ]" "... the host's track plays on it during the session, from its own files ($nz non-zero samples after the first count)"
+expect "[ \"\$(nprs $H/root/logs/boot.log)\" = 0 ] && [ \"\$(nprs $J/root/logs/boot.log)\" = 0 ] && [ $rb -gt 0 ] && ! grep -q 'the game differs' $H/root/logs/boot.log" "... frames run again ($rb rollback(s) on the two) and the consoles never disagreed"
+expect "! grep -q 'runtime error\|AddressSanitizer' $H/out.txt $J/out.txt" "no sanitizer reports"
 
 # a battery save: the console that joined plays the host's save, and keeps its own (an "sram" ROM: 2 KiB of battery RAM)
 H=$(newroot t45hs); J=$(newroot t45js)

@@ -64,6 +64,8 @@
 #include <unistd.h>
 #include <vector>
 
+extern size_t partial_frames; // msu1.cpp: the MSU-1 audio's sample-rate remainder (not in Snes9x's snapshot)
+
 namespace
 {
 // SNES button ids for S9xMapButton/S9xReportButton: (player << 4) | button
@@ -163,12 +165,14 @@ struct NetState
 	std::vector<uint8_t> offline; // a console that joined: its game as it was before the session, put back after
 	bool restore_failed = false;  // ... and that failed: no battery save is written until the game is opened again
 	bool screenshots = true;      // Settings.SnapshotScreenshots before the session (a state's picture isn't the game)
+	bool fast_states = false;     // Settings.FastSavestates before (a state loaded without a whole reset: every rollback)
 	bool cheats = false;          // Cheat.enabled before (the cheats are off during a session)
 	uint32 superfx = 100;         // Settings.SuperFXClockMultiplier before (the host's applies during a session)
 	std::string error, error_arg; // why the last session stopped or couldn't start (English, as fe_netplay.h says)
 	uint32_t event = 0;           // the session's last event shown
 	netplay::Phase phase = netplay::Phase::Off;
 	double wait_since = 0;        // nothing has run since (the last picture is shown again)
+	bool wait_logged = false;     // this wait's reason is in boot.log (once per wait, when its box goes up)
 	uint64_t waits = 0;           // frames shown again (a pad late, someone paused, the state on its way)
 };
 NetState g_net;
@@ -570,19 +574,44 @@ std::string StatePath(int slot)
 }
 
 // ---- 2.12: netplay's hooks into Snes9x -----------------------------------------------------------------------
+// A state for netplay: Snes9x's snapshot, then what the game's run depends on that the snapshot leaves out -- the
+// MSU-1 audio's sample-rate remainder (msu1.cpp's partial_frames: without it a console that ran frames again would play
+// the track a few bytes apart from the others).
+constexpr size_t kNetTail = 8;
+
 bool NetSave(netplay::State& out)
 {
 	if (!g_net.state_size)
 		return false;
-	out.resize(g_net.state_size);
-	return S9xFreezeGameMem(out.data(), g_net.state_size) != 0;
+	out.resize(size_t(g_net.state_size) + kNetTail);
+	if (!S9xFreezeGameMem(out.data(), g_net.state_size))
+		return false;
+	const uint64_t pf = uint64_t(partial_frames);
+	for (size_t i = 0; i < kNetTail; i++)
+		out[g_net.state_size + i] = uint8_t(pf >> (8 * i));
+	return true;
 }
 
 bool NetLoad(const netplay::State& in)
 {
-	if (in.empty() || in.size() > netplay::kMaxState)
+	if (in.size() <= kNetTail || in.size() > netplay::kMaxState)
 		return false;
-	return S9xUnfreezeGameMem(in.data(), uint32(in.size())) == SUCCESS;
+	// a battery save waiting to be written stays waiting (loading a state clears the core's flag)
+	const bool8 sram_modified = CPU.SRAMModified;
+	const uint32 sram_timer = CPU.AutoSaveTimer;
+	const size_t snapshot = in.size() - kNetTail;
+	if (S9xUnfreezeGameMem(in.data(), uint32(snapshot)) != SUCCESS)
+		return false;
+	uint64_t pf = 0;
+	for (size_t i = 0; i < kNetTail; i++)
+		pf |= uint64_t(in[snapshot + i]) << (8 * i);
+	partial_frames = size_t(pf);
+	if (sram_modified)
+	{
+		CPU.SRAMModified = TRUE;
+		CPU.AutoSaveTimer = sram_timer;
+	}
+	return true;
 }
 
 void NetRun(const netplay::Pads& pads, bool visible)
@@ -590,10 +619,13 @@ void NetRun(const netplay::Pads& pads, bool visible)
 	for (int p = 0; p < netplay::kMaxPlayers; p++)
 		for (int i = 0; i < B_COUNT; i++)
 			S9xReportButton(MakeId(p, i), ((pads[size_t(p)] >> i) & 1) != 0);
-	g_net.replay = !visible;
+	struct Replay
+	{
+		explicit Replay(bool on) { g_net.replay = on; }
+		~Replay() { g_net.replay = false; } // a throw from the core doesn't leave the picture and sound off
+	} replay(!visible);
 	IPPU.RenderThisFrame = TRUE; // every frame drawn into Snes9x's buffer, the frames run again too: the same frames
 	S9xMainLoop();
-	g_net.replay = false;
 }
 
 // The host's settings that change how the game runs and that a player changes in the menus: "fx=<Super FX clock %>".
@@ -659,6 +691,10 @@ std::string NetIdentity()
 	add("cpu_timing", text);
 	add("gsu_cycles", std::to_string(int(Settings.DisableGSUCycleMode)));
 	add("up_and_down", std::to_string(int(Settings.UpAndDown)));
+	add("sprites_per_line", std::to_string(Settings.MaxSpriteTilesPerLine)); // the sprite time-over flag a game reads
+	snprintf(text, sizeof(text), "%d/%d/%d/%d/%d", int(Memory.HiROM), int(Memory.LoROM), int(Memory.ExtendedFormat),
+		int(Memory.ROMType), int(Memory.ROMSpeed));
+	add("memory_map", text); // snes9x.conf's ROM::LoROM, HiROM, Interleaved, Header...
 	add("msu1", std::to_string(int(Settings.MSU1)));
 	return id;
 }
@@ -1409,7 +1445,7 @@ static void NetCheck()
 		g_net.error = st.error;
 		g_net.error_arg = st.error_arg;
 		NetplayStop();
-		Osd(fe::T(g_net.error.c_str()), g_net.error_arg.c_str());
+		Osd("%s", NetplayError().c_str());
 	}
 }
 
@@ -1421,6 +1457,7 @@ static FrameResult NetFrame(const netplay::Pad* local)
 	if (r == netplay::Result::Ran)
 	{
 		g_net.wait_since = 0;
+		g_net.wait_logged = false;
 		g.frame++;
 		if (g.frame == 1)
 			StartStep("running");
@@ -1443,6 +1480,17 @@ static FrameResult NetFrame(const netplay::Pad* local)
 			else if (ps5audio::Queued() > ps5audio::kCapacity * 3 / 4)
 				WaitAudioBelow(ps5audio::kCapacity / 2);
 		}
+		else if (IsPal())
+		{
+			// a muted PAL game, or no sound output: paced on the clock, as offline (the flips don't wait for PAL)
+			static double next = 0;
+			const double now = Now();
+			if (next < now - 0.1)
+				next = now;
+			next += 0.02;
+			if (next > now)
+				usleep(useconds_t((next - now) * 1e6));
+		}
 		return g.quit ? FrameResult::Quit : FrameResult::Continue;
 	}
 	// nothing ran: the last picture again at the display's pace, and after a moment what is being waited for
@@ -1458,6 +1506,11 @@ static FrameResult NetFrame(const netplay::Pad* local)
 			st.phase == netplay::Phase::Synchronizing ? "Netplay: sending the game to every console..." :
 			st.phase == netplay::Phase::Connecting || st.phase == netplay::Phase::Handshake ? "Netplay: connecting..." :
 			"Netplay: waiting for the other consoles...";
+		if (!g_net.wait_logged)
+		{
+			g_net.wait_logged = true;
+			OrbisLog("[netplay] waiting at frame %u: %s", unsigned(st.frame), why);
+		}
 		const std::string text = fe::T(why);
 		const int w = fe::TextWidth(text.c_str(), 3);
 		ps5video::FillRect((ps5video::kWidth - w) / 2 - 30, ps5video::kHeight - 120, w + 60, 70, ps5video::Rgb(26, 24, 48));
@@ -1620,17 +1673,27 @@ static bool NetStart(bool host, const std::string& address, uint16_t port, int p
 		return false;
 	}
 	players = std::max(1, std::min(netplay::kMaxPlayers, players));
+	if (g_net.armed)
+	{
+		g_net.error = "Disconnect first.";
+		return false;
+	}
 	g_net.screenshots = Settings.SnapshotScreenshots;
+	g_net.fast_states = Settings.FastSavestates;
 	g_net.cheats = Cheat.enabled;
 	g_net.superfx = Settings.SuperFXClockMultiplier;
 	auto undo = [] {
 		Settings.SnapshotScreenshots = g_net.screenshots;
+		Settings.FastSavestates = g_net.fast_states;
 		Settings.SuperFXClockMultiplier = g_net.superfx;
 		if (g_net.cheats && !Cheat.enabled)
 			S9xCheatsEnable();
 		netplay::State().swap(g_net.offline);
 	};
 	Settings.SnapshotScreenshots = FALSE; // a state's picture isn't the game
+	// a state loaded without the whole reset before it (as RetroArch's Snes9x does for run-ahead and netplay): what a
+	// rollback does every few frames, and the same on every console
+	Settings.FastSavestates = TRUE;
 	if (Cheat.enabled)
 		S9xCheatsDisable(); // the game's own bytes back (a cheat on one console only would set them apart)
 	try
@@ -1643,6 +1706,12 @@ static bool NetStart(bool host, const std::string& address, uint16_t port, int p
 			return false;
 		}
 		g_net.state_size = size;
+		if (size + kNetTail > netplay::kMaxState)
+		{
+			g_net.error = "This game's state is unavailable or too large for netplay.";
+			undo();
+			return false;
+		}
 		// a game whose state doesn't come back exactly can't be kept the same on two consoles
 		netplay::State a, b;
 		const bool same = NetSave(a) && NetLoad(a) && NetSave(b) && StateHash(a) == StateHash(b);
@@ -1681,6 +1750,7 @@ static bool NetStart(bool host, const std::string& address, uint16_t port, int p
 	g_net.event = Net().GetStatus().event;
 	g_net.phase = Net().GetStatus().phase;
 	g_net.wait_since = 0;
+	g_net.wait_logged = false;
 	g_net.waits = 0;
 	Net().Pause(true); // the menu that started it is open
 	std::string shown = identity;
@@ -1706,8 +1776,14 @@ void NetplayStop()
 		Net().Stop();
 		return;
 	}
-	Net().Stop();
-	OrbisLog("[netplay] %llu frame(s) shown again while waiting", (unsigned long long)g_net.waits);
+	{
+		// the session's counts (a session that failed writes no "disconnected" line of its own)
+		const netplay::Status& st = Net().GetStatus();
+		const unsigned long long rollbacks = st.rollbacks, replayed = st.replayed, resyncs = st.resyncs;
+		Net().Stop();
+		OrbisLog("[netplay] the session: %llu rollback(s), %llu frame(s) replayed, %llu resync(s), %llu frame(s) shown again "
+				 "while waiting", rollbacks, replayed, resyncs, (unsigned long long)g_net.waits);
+	}
 	g_net.armed = false;
 	g_net.phase = netplay::Phase::Off;
 	if (!g_net.host && !g_net.offline.empty())
@@ -1732,12 +1808,15 @@ void NetplayStop()
 	}
 	netplay::State().swap(g_net.offline);
 	Settings.SnapshotScreenshots = g_net.screenshots;
+	Settings.FastSavestates = g_net.fast_states;
 	Settings.SuperFXClockMultiplier = g_net.superfx;
+	ra::OnReset(); // the achievements (paused during the session) start over from the game as it is now
 	if (g_net.cheats && !Cheat.enabled && !ra::HardcoreActive())
 		S9xCheatsEnable();
 	SetControllers(ps5input::Pad(2).connected || ps5input::Pad(3).connected);
 	g.wait_release = true;
 	g_net.wait_since = 0;
+	g_net.wait_logged = false;
 	ps5video::InvalidateSnes();
 }
 
@@ -1760,8 +1839,31 @@ std::string NetplayError()
 {
 	if (g_net.error.empty())
 		return "";
+	// a setting the host refused by its identity key: named as the player knows it
+	static const struct
+	{
+		const char* key;
+		const char* label;
+	} kLabels[] = {
+		{"region", "the region (PAL or NTSC)"},
+		{"interpolation", "sound interpolation (snes9x.conf)"},
+		{"vram_access", "VRAM access (snes9x.conf)"},
+		{"echo_buffer", "separate echo buffer (snes9x.conf)"},
+		{"hdma_timing", "HDMA timing (snes9x.conf)"},
+		{"game_hacks", "game-specific fixes (snes9x.conf)"},
+		{"cpu_timing", "CPU timing or overclock (snes9x.conf)"},
+		{"gsu_cycles", "Super FX cycle mode (snes9x.conf)"},
+		{"up_and_down", "Up + Down at once (snes9x.conf)"},
+		{"sprites_per_line", "sprites per line (snes9x.conf)"},
+		{"memory_map", "the ROM's memory map (snes9x.conf)"},
+		{"msu1", "MSU-1 (the game's .msu files)"},
+	};
+	const char* arg = g_net.error_arg.c_str();
+	for (const auto& l : kLabels)
+		if (g_net.error_arg == l.key)
+			arg = l.label;
 	char text[512];
-	snprintf(text, sizeof(text), fe::T(g_net.error.c_str()), fe::T(g_net.error_arg.c_str()));
+	snprintf(text, sizeof(text), fe::T(g_net.error.c_str()), fe::T(arg));
 	return text;
 }
 
@@ -1783,6 +1885,8 @@ std::string NetplayRefusal()
 		return "Your game could not be put back after netplay: close it and open it again.";
 	if (ra::HardcoreActive())
 		return "Hardcore mode is on: turn it off in the pause menu to play over the network.";
+	if (Settings.SRTC || Settings.SPC7110RTC)
+		return "This game has a clock chip (it reads the console's time): it can't be played over the network.";
 	return "";
 }
 
