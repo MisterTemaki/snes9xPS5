@@ -1462,7 +1462,7 @@ for L in 1 2 3 4; do
 	pad="0:0;20:$TRIANGLE;22:0"; f=30
 	key $DOWN; key $DOWN
 	key $RIGHT; key $RIGHT; key $RIGHT 10 # Border: Off -> Auto -> Default frame -> Off (as group 35 d)
-	for i in $(seq 1 11); do key $DOWN; done
+	for i in $(seq 1 13); do key $DOWN; done # to Network shares (2.13: past Run-ahead and Rewind too)
 	# Network shares (as group 31): Add a share, Cross on Server opens the keyboard, Circle closes it; Up to the
 	# share type, Right (NFS: its rows), Circle asks to discard, Up + Cross discards; Connect again; Circle back
 	key $CROSS 20; key $CROSS 20; key $CROSS 20; key $CIRCLE 20
@@ -1479,7 +1479,7 @@ for L in 1 2 3 4; do
 	pad="$pad;$f:$DOWN;$((f + 2)):0;$((f + 8)):$CROSS;$((f + 10)):0"; f=$((f + 20))
 	for i in $(seq 1 3); do pad="$pad;$f:$DOWN;$((f + 2)):0"; f=$((f + 6)); done
 	pad="$pad;$f:$CROSS;$((f + 2)):0;$((f + 20)):$CIRCLE;$((f + 22)):0"; f=$((f + 30))
-	for i in $(seq 1 17); do pad="$pad;$f:$DOWN;$((f + 2)):0"; f=$((f + 6)); done # to Quit Snes9x
+	for i in $(seq 1 19); do pad="$pad;$f:$DOWN;$((f + 2)):0"; f=$((f + 6)); done # to Quit Snes9x (2.13: Run-ahead, Rewind)
 	pad="$pad;$((f + 4)):$CROSS;$((f + 6)):0"
 	rm -f $T/missing.txt
 	rc=$(SNES9X_HOST_I18N_MISSING=$T/missing.txt run "$T" "$pad" "")
