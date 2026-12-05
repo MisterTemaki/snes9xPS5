@@ -23,7 +23,7 @@ archive is unpacked by the port, `ps5/frontend/fe_7z.cpp`).
 > a USB drive), the exceptions check passed, the search worked, a game played, and the update check ran. 2.11 was
 > run on a PS5 before release: the payload installed it, the app opened, the exceptions check passed, and the
 > RetroAchievements login went through the helper to the real retroachievements.org (a wrong user name was refused
-> with its message, the right one logged in). It builds with the ps5-payload-dev SDK and passes 630 host tests (one,
+> with its message, the right one logged in). It builds with the ps5-payload-dev SDK and passes 637 host tests (one,
 > the sound-queue timing, depends on the test machine's load), which run the same code on Linux with the PS5 calls
 > simulated, plus the network-share, search and other unit and loopback tests. If something fails, turn on Settings,
 > Debug logs: the logs in `/data/snes9x/logs/` say where.
@@ -919,7 +919,7 @@ make ps5 -j$(nproc)              # build/ps5/Snes9xPS5.elf (installer + helper, 
 make send PS5_HOST=192.168.0.10  # sends it to elfldr (port 9021)
 make dist                        # build/dist/Snes9xPS5-v<version>.elf, the release zip, the source zip
 make app                         # only build/app/PPSA99922/, to copy by hand
-make test                        # Linux builds (app, installer, helper) + 630 tests (ASan/UBSan) and the unit tests
+make test                        # Linux builds (app, installer, helper) + 637 tests (ASan/UBSan) and the unit tests
 make test-netplay                # netplay alone: up to four consoles over 127.0.0.1, against the pads played offline
 ```
 
@@ -929,7 +929,8 @@ The build has three stages:
 2. `eboot.bin`: a PIE with our own start-up, `operator new` / `delete`, `<netdb.h>` and C locale functions
    (`ps5/mitrt/`, MIT; since 2.12) and the emulator's objects.
    - It is linked against the SDK's stubs and static libc++, libc++abi and libunwind (named first, so the whole C++
-     runtime is the app's own), with `ps5-pie.ld` + `ehframe.ld` and every symbol local.
+     runtime is the app's own), with mitrt's linker script (`ps5rt-pie.ld`) and every symbol local
+     (`ps5rt-local.map`).
    - `tools/check_imports.py` then checks the PIE: only the system modules a title may load (the eleven of 2.9's
      eboot), no symbol that only `libkernel_sys` / `libkernel_web` has, no C++ runtime symbol taken from the system.
    - Then it goes through `ps5-native-tool link` and `self --sign`, exactly like PS5SX2's `link-vk.sh`.
@@ -975,11 +976,11 @@ The build has three stages:
   `fe_coverfetch.cpp`), `.7z` archives (`fe_7z.cpp`, over the LZMA SDK in `third_party/lzma7z`), text with PS5SX2's fonts
   (`fe_text.cpp`), menus, settings, the borders around the picture (`fe_border.cpp`, `fe_borderfetch.cpp` for the downloads, and `assets/borders/default.png`,
   made by `ps5/tools/make_default_border.py`), and `fe_emu.cpp`, which connects the Snes9x core to the PS5 layer.
-- **`ps5/proto/native/`**: ps5-native-app-boilerplate's build tools (BlackBearReloaded, GPL-3.0), taken from PS5SX2
-  and PS5_Vulkan (mihawk-99): `ps5-native-tool`, for linking and signing, and the linker scripts (`ps5-pie.ld`).
-  Nothing from it is linked into the app.
-- **`ps5/mitrt/`**: the app's start-up, `operator new` / `delete`, `<netdb.h>`, C locale functions and `libc.prx`
-  generator (ps5-native-runtime-mit 67bb3df, MIT, written clean-room from interface facts: `ps5/mitrt/CLEANROOM.md`).
+- **`ps5/proto/native/`**: ps5-native-app-boilerplate's build tool (BlackBearReloaded, GPL-3.0-or-later, its licence
+  in `ps5/proto/native/COPYING`), taken from PS5SX2 and PS5_Vulkan (mihawk-99): `ps5-native-tool`, for linking and
+  signing. Nothing from it is linked into the app.
+- **`ps5/mitrt/`**: the app's start-up, `operator new` / `delete`, `<netdb.h>`, C locale functions, linker scripts and
+  `libc.prx` generator (ps5-native-runtime-mit 67bb3df, MIT, written clean-room from interface facts: `ps5/mitrt/CLEANROOM.md`).
 - **`ps5/app/sce_sys/`**: param.json, icon and backgrounds.
 - **`ps5/host/sce_host.cpp`** and **`ps5/tests/`**: the PS5 functions implemented on Linux, and the tests. They
   check the picture, controller, save states, PAL, zip, 7z, sound, covers, install, helper and sandbox request, and
@@ -992,18 +993,20 @@ The build has three stages:
 - **New code in `ps5/`**: MIT. The cheat manager, the controller shortcuts and the cover matching for translated
   ROMs are by [thatboialex](https://github.com/thatboialex) (pull request #1).
 - **ps5-payload-dev SDK** (John Törnblom): toolchain, CRT, kernel access and import stubs (GPLv3+).
-  - The payloads are linked with the SDK's CRT;
+  - The payloads (the installer, and the helper the app carries and sends to the ELF loader) are linked with the SDK's
+    CRT and its `libc.a` (GPL-3.0-or-later). They are separate programs, with no Snes9x code; their own code is MIT,
+    and their source is in this repository and in each release's source zip;
   - the app is linked with the SDK's static libc++, libc++abi and libunwind (LLVM, Apache-2.0 WITH LLVM-exception) and
     three members of its `libc.a`: `assert.o` (BSD), `arc4random.o` (ISC) and `emutls.o` (Apache-2.0 WITH
     LLVM-exception). Their notices are in `ps5/tools/sdk-libc-notices.txt`; the build refuses any other member.
 - **rcheevos** 12.5.0 ([github.com/RetroAchievements/rcheevos](https://github.com/RetroAchievements/rcheevos),
   Copyright (c) 2018 RetroAchievements.org): MIT (`ps5/third_party/rcheevos/LICENSE`), RetroAchievements' client
   library, built into the app unchanged (`ps5/third_party/rcheevos/README.snes9xps5` says which files).
-- **ps5-native-app-boilerplate** (BlackBearReloaded, GPL-3.0-or-later): the build tools `ps5-native-tool` and
-  `ps5-pie.ld`, via PS5SX2 and PS5_Vulkan (mihawk-99). Up to 2.11 the app also linked its `app_crt.cpp` and
-  `app_cpp_runtime.cpp` and shipped its `libc.prx`; since 2.12 these are our own (`ps5/mitrt/`, MIT).
+- **ps5-native-app-boilerplate** (BlackBearReloaded, GPL-3.0-or-later): the build tool `ps5-native-tool`, via PS5SX2
+  and PS5_Vulkan (mihawk-99). Up to 2.11 the app also linked its `app_crt.cpp` and `app_cpp_runtime.cpp`, was laid out
+  by its linker scripts and shipped its `libc.prx`; since 2.12 these are our own (`ps5/mitrt/`, MIT).
 - **ps5-native-runtime-mit** (MisterTemaki, MIT, `ps5/mitrt/LICENSE`): the app's start-up, `operator new` / `delete`,
-  `<netdb.h>`, C locale functions and `libc.prx`.
+  `<netdb.h>`, C locale functions, linker scripts and `libc.prx`.
 - **PS5SX2** (Spyros): the PS5 layer's pattern (Prospero* shims, kernel toast, `/data` layout, the sandbox request,
   the cover prefetch and exiting through the system).
 - The VideoOut tiling and setup follow the SDK's SDL2 port (zlib license).

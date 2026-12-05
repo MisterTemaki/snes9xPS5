@@ -1,0 +1,30 @@
+Snes9x PS5, built from https://github.com/MisterTemaki/snes9xPS5. Snes9x is under its own licence (free for
+non-commercial use: the first notice below). The PS5 port follows PS5SX2's layout (a native PS5 title, eboot.bin, and an
+installer and helper payload, Snes9xPS5.elf); by MisterTemaki (github.com/MisterTemaki). The port's own code (ps5/) is
+MIT.
+
+The app (eboot.bin) holds, with their own licences (the texts follow):
+- zlib (zlib licence); minizip in the Snes9x core's unzip/ (zlib licence)
+- LZMA SDK 7z decoder (public domain)
+- libsmb2 and libnfs (LGPL-2.1-or-later; network shares): their full source and everything needed to relink the app
+  with a modified version are in the source zip of each release
+- rcheevos (MIT; RetroAchievements)
+- stb_image, stb_image_resize2, stb_truetype by Sean Barrett (public domain or MIT)
+- the CRT shaders: C++ rewrites of libretro slang-shaders (their table follows)
+- the UI fonts: Roboto Regular (Apache-2.0), PromptFont (SIL OFL 1.1), Font Awesome Brands (SIL OFL 1.1, icons CC BY 4.0)
+- the native-title start-up, operator new / delete, netdb, the C locale functions libc++ calls, the linker scripts and
+  the libc.prx generator: ps5-native-runtime-mit (MIT, MisterTemaki, ps5/mitrt, 67bb3df). Up to 2.11 the app used
+  BlackBearReloaded's ps5-native-app-boilerplate start-up, C++ runtime, libc.prx and linker scripts (GPL-3.0-or-later)
+  and the SDK's GPL libc.a(netdb.o) and libc.a(no-locale.o). The app holds none of them since 2.12, and its link checks
+  it. It is still linked and signed with that boilerplate's ps5-native-tool (a build tool: none of its code is in the app)
+- from the PS5 payload SDK: libc++, libc++abi and libunwind (Apache-2.0 WITH LLVM-exception), and three libc.a members:
+  FreeBSD's assert.c (BSD), OpenBSD's arc4random.c (ISC) and LLVM compiler-rt's emutls.c. No other libc.a member is
+  linked: the build checks it (their notices follow)
+- the helper payload (Snes9xPS5-helper.elf), carried as data and sent to the ELF loader when no helper answers: a
+  separate program, as the installer is (below)
+
+The payloads (Snes9xPS5.elf, the installer; Snes9xPS5-helper.elf, the helper) are separate programs: their code holds
+no Snes9x code (the installer carries the app's files as data, to install them). Their own code is MIT. They are linked
+with the PS5 payload SDK's start-up and libc.a (GPL-3.0-or-later, github.com/ps5-payload-dev/sdk) and hold Mbed TLS
+(Apache-2.0) and Mozilla's CA certificate list (MPL-2.0, as packaged by certifi); their source is in this repository
+and in each release's source zip.
