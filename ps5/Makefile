@@ -332,7 +332,9 @@ NATIVE := proto/native
 NATIVE_TOOL := $(NATIVE)/build/host/ps5-native-tool
 MITRT := mitrt
 LLD ?= ld.lld
-LLVM_NM ?= llvm-nm
+# the SDK's llvm-nm (a wrapper that runs the LLVM the SDK's compiler uses): a plain llvm-nm is only there when the
+# llvm package is installed (not on GitHub's runner, which has llvm-nm-18: 2.12's first CI build stopped here)
+LLVM_NM ?= $(PS5_PAYLOAD_SDK)/bin/llvm-nm
 SDK_LIB := $(PS5_PAYLOAD_SDK)/target/lib
 # every system-module stub but the two PS5SX2 leaves out (link-vk.sh), and not libkernel_sys / libkernel_web either
 # (2.10): a title can't load them (Media Player Classic PS5 1.5 picked libkernel_sys up through statfs and crashed at
