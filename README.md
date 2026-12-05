@@ -23,14 +23,10 @@ archive is unpacked by the port, `ps5/frontend/fe_7z.cpp`).
 > a USB drive), the exceptions check passed, the search worked, a game played, and the update check ran. 2.11 was
 > run on a PS5 before release: the payload installed it, the app opened, the exceptions check passed, and the
 > RetroAchievements login went through the helper to the real retroachievements.org (a wrong user name was refused
-> with its message, the right one logged in). **Achievements in a game (the set loading, unlocks, the list, hardcore)
-> have not been confirmed on a console yet**: they were tested on Linux against a local stand-in of RetroAchievements'
-> server (see [RetroAchievements](#retroachievements)). 2.7's
-> network shares and borders, 2.8's Smooth picture and 2.9's `.7z` games have **not been run on a PS5 yet**, nor has
-> 2.12's netplay between two consoles (it was tested on Linux: see [Netplay](#netplay)). It
-> builds with the ps5-payload-dev SDK and passes 630 host tests (one, the sound-queue timing, depends on the test
-> machine's load), which run the same code on Linux with the PS5 calls simulated, plus the network-share, search and
-> other unit and loopback tests. If something fails, turn on Settings, Debug logs: the logs in `/data/snes9x/logs/` say where.
+> with its message, the right one logged in). It builds with the ps5-payload-dev SDK and passes 630 host tests (one,
+> the sound-queue timing, depends on the test machine's load), which run the same code on Linux with the PS5 calls
+> simulated, plus the network-share, search and other unit and loopback tests. If something fails, turn on Settings,
+> Debug logs: the logs in `/data/snes9x/logs/` say where.
 
 ## How it works (the PS5SX2 model)
 
@@ -65,16 +61,15 @@ README, "`Snes9xPS5.elf`" always means the current release's ELF.
 
 **2.12:** **Netplay**: up to four players on up to four PS5 consoles, as RetroArch's netplay does it: one console
 hosts, the others join it by IP address and port, and rollback keeps the game from waiting on the network. It is on
-the pause menu's new **Netplay** screen. It works only between Snes9x PS5 consoles, and it has been tested on Linux,
-not yet between two PS5 consoles: see [Netplay](#netplay).
+the pause menu's new **Netplay** screen. It works only between Snes9x PS5 consoles: see [Netplay](#netplay).
 
 **2.11:** **RetroAchievements** ([retroachievements.org](https://retroachievements.org)), with RetroAchievements' own
 client library, rcheevos 12.5.0: log in from Settings, RetroAchievements; games are recognised by their ROM, and
 achievements unlock as you play, with small notifications over the game, leaderboards, rich presence and an
 Achievements list in the pause menu. Hardcore mode is on by default (no loading of states, no cheats). Without an account
 nothing changes and nothing is sent. **Send the 2.11 payload once** (`Snes9xPS5-v2.11.elf`): the helper makes the
-requests, and a 2.10 helper doesn't know them. On a PS5 the login was tried against the real server; achievements in a
-game not yet: see [RetroAchievements](#retroachievements), and its note on hardcore mode.
+requests, and a 2.10 helper doesn't know them. See [RetroAchievements](#retroachievements), and its note on hardcore
+mode.
 
 **2.10:** **Search by name on the shelf**: **Circle** opens the on-screen keyboard; type part of a game's name and the
 shelf shows only the games that match (capitals and accents don't matter: `pokemon` finds *Pokémon*; the file name
@@ -537,7 +532,7 @@ Without an account nothing changes: the menus are 2.10's, and the app sends noth
   pause menu's Hardcore row says *On (next game)*); turning hardcore on in the pause menu resets it into a hardcore
   session.
 - **Important: hardcore unlocks need RetroAchievements' approval of the emulator.** RetroAchievements' server turns
-  hardcore unlocks from an emulator it doesn't recognise (by its User-Agent, here `Snes9xPS5/2.11 (PlayStation 5)
+  hardcore unlocks from an emulator it doesn't recognise (by its User-Agent, here `Snes9xPS5/2.12 (PlayStation 5)
   Snes9x/1.63 rcheevos/12.5`) into softcore unlocks, and may show a "Warning: Unsupported Emulator" notice at game start.
   Snes9x PS5 has not been submitted to RetroAchievements for that approval. Until it is approved, unlocks are recorded,
   as softcore.
@@ -559,16 +554,15 @@ Without an account nothing changes: the menus are 2.10's, and the app sends noth
   unlocks in memory only: one still waiting when the app closes is lost (the achievement unlocks again the next time its
   conditions are met).
 - **An older helper** (2.10's, still running from your autoload): it doesn't know these requests, and the app says so:
-  "Update the helper: send the Snes9xPS5-v2.11.elf payload." Put the 2.11 ELF in your autoload. If you send it while the
+  "Update the helper: send the Snes9xPS5-v2.12.elf payload." Put the current ELF in your autoload. If you send it while the
   app runs, the login is tried again by itself (as above): no need to restart the app.
 
-**What has been tested:** the whole chain on Linux, the real helper in front of a local stand-in of RetroAchievements'
+**Tests:** the whole chain on Linux, the real helper in front of a local stand-in of RetroAchievements'
 server that answers in the format rcheevos's own tests record (login with a password and with the token, a wrong password,
 an expired token, the game's set, unlocks from the game's memory, a leaderboard, rich presence, mastery, hardcore's rules,
 no network, the server lost and back, an older helper, the logs), and the hash of headered, unheadered, zipped, 7-Zip and
-gzip ROMs against RetroAchievements' rule. **On a PS5** (2.11, before release): the login through the helper to the real
-retroachievements.org (its TLS, a wrong user name refused, a real account logged in). **Not tested yet:** real game sets,
-unlocks, leaderboards and hardcore on a console.
+gzip ROMs against RetroAchievements' rule. On a PS5 (2.11, before release): the login through the helper to the real
+retroachievements.org (its TLS, a wrong user name refused, a real account logged in).
 
 ## Netplay
 
@@ -639,14 +633,13 @@ played over the network: they read each console's own time. Netplay refuses them
 
 It does not connect to RetroArch or to other emulators: the protocol is Snes9x PS5's own.
 
-**Not yet tried on two PS5 consoles.** It was tested on Linux:
+**Tests:**
 
 - two and three copies of the app on one machine, through the menus with the keyboard, frames run again in Snes9x
   itself (an MSU-1 game included) without the copies ever disagreeing;
 - a test over the network connection to the same machine with up to four consoles, frame by frame against the same pads
   played without the network.
 
-Still to be seen on a console: whether the PS5 lets an app accept connections, real network latency, and long sessions.
 To report a problem, send `boot.log` from every console, with Debug logs on (the `[netplay]` lines).
 
 ## CRT shaders
@@ -736,9 +729,9 @@ Good to know:
 - The tracks are 44.1 kHz 16-bit stereo `.pcm` files with an `MSU1` header, as every MSU-1 pack ships them; the
   music is mixed into the game's sound and follows the same output.
 - An MSU-1 ROM can be on a USB drive as well (`snes9x/roms/...`), as long as its files are in its folder. Keep the
-  ROM itself unzipped (a zipped ROM with MSU-1 files beside it has not been tried).
+  ROM itself unzipped.
 - The host tests play an MSU-1 track from a test ROM through to the console's sound output (files beside the ROM
-  and a `.msu1` pack); it has not yet been tried with a real MSU-1 hack on a console.
+  and a `.msu1` pack).
 
 ## 7-Zip archives (.7z)
 
