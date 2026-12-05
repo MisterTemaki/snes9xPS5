@@ -915,6 +915,7 @@ void NetplayMenu()
 	Settings& cfg = Config();
 	NavReader nav;
 	int sel = 0;
+	int sel_id = 0; // the row picked, by what it is: rows for the players come and go above it as they join and leave
 	std::string toast;
 	double toast_until = 0;
 	bool toast_bad = false;
@@ -986,7 +987,13 @@ void NetplayMenu()
 		ids.push_back(N_BACK);
 		rows.push_back({T("Back"), ""});
 		const int n_rows = int(rows.size());
-		sel = std::max(0, std::min(sel, n_rows - 1));
+		{
+			const auto at = std::find(ids.begin(), ids.end(), sel_id);
+			if (at != ids.end())
+				sel = int(at - ids.begin());
+			sel = std::max(0, std::min(sel, n_rows - 1)); // a player's row gone: the row now in its place
+			sel_id = ids[size_t(sel)];
+		}
 
 		ps5video::FillRect(0, 0, W, H, Rgb(0, 0, 0));
 		emu::RedrawLastFrame();
@@ -1033,12 +1040,13 @@ void NetplayMenu()
 			sel = (sel + n_rows - 1) % n_rows;
 		if (k.down)
 			sel = (sel + 1) % n_rows;
+		sel_id = ids[size_t(sel)];
 		if (k.back || k.options || k.menu)
 		{
 			cfg.Save();
 			return;
 		}
-		const int id = ids[size_t(sel)];
+		const int id = sel_id;
 		if (id == N_PLAYERS && !active && (k.left || k.right || k.ok))
 			cfg.netplay_players = (cfg.netplay_players + (k.left ? 2 : 0)) % netplay::kMaxPlayers + 1;
 		if (!k.ok || !rows[size_t(sel)].enabled)
@@ -1084,6 +1092,8 @@ void NetplayMenu()
 					"Joining. Resume when you are in: every console plays the host's game.") : emu::NetplayError();
 				toast_bad = !ok;
 				toast_until = Now() + 4;
+				if (ok)
+					sel_id = N_BACK; // what comes next: back to the pause menu, and Resume
 				break;
 			}
 			case N_STOP:
