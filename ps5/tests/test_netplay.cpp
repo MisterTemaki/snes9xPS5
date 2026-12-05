@@ -105,7 +105,7 @@ struct Peer
 	{
 		netplay::Hooks h;
 		h.save = [this](netplay::State& st) { return machine.Save(st); };
-		h.load = [this](const netplay::State& st) {
+		h.load = [this](const netplay::State& st, bool) {
 			const bool ok = machine.Load(st);
 			at_load = machine;
 			at_load.seen.clear();

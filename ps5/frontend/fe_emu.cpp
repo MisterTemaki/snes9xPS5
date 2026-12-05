@@ -165,7 +165,6 @@ struct NetState
 	std::vector<uint8_t> offline; // a console that joined: its game as it was before the session, put back after
 	bool restore_failed = false;  // ... and that failed: no battery save is written until the game is opened again
 	bool screenshots = true;      // Settings.SnapshotScreenshots before the session (a state's picture isn't the game)
-	bool fast_states = false;     // Settings.FastSavestates before (a state loaded without a whole reset: every rollback)
 	bool cheats = false;          // Cheat.enabled before (the cheats are off during a session)
 	uint32 superfx = 100;         // Settings.SuperFXClockMultiplier before (the host's applies during a session)
 	std::string error, error_arg; // why the last session stopped or couldn't start (English, as fe_netplay.h says)
@@ -592,10 +591,19 @@ bool NetSave(netplay::State& out)
 	return true;
 }
 
-bool NetLoad(const netplay::State& in)
+// rollback: a frame run again, loaded the quick way (no whole reset first, as RetroArch's Snes9x does for netplay and
+// run-ahead). Otherwise (a new epoch, which the host loads too; the joiner's own game back; the check before a session)
+// the full way: Snes9x's reset first, so every console starts from the same values for what the snapshot leaves out.
+bool NetLoad(const netplay::State& in, bool rollback = false)
 {
 	if (in.size() <= kNetTail || in.size() > netplay::kMaxState)
 		return false;
+	struct Fast
+	{
+		bool8 was;
+		explicit Fast(bool on) : was(Settings.FastSavestates) { Settings.FastSavestates = on; }
+		~Fast() { Settings.FastSavestates = was; } // a state loaded from a file (the host's) keeps its copy-first load
+	} fast(rollback);
 	// a battery save waiting to be written stays waiting (loading a state clears the core's flag)
 	const bool8 sram_modified = CPU.SRAMModified;
 	const uint32 sram_timer = CPU.AutoSaveTimer;
@@ -1679,21 +1687,16 @@ static bool NetStart(bool host, const std::string& address, uint16_t port, int p
 		return false;
 	}
 	g_net.screenshots = Settings.SnapshotScreenshots;
-	g_net.fast_states = Settings.FastSavestates;
 	g_net.cheats = Cheat.enabled;
 	g_net.superfx = Settings.SuperFXClockMultiplier;
 	auto undo = [] {
 		Settings.SnapshotScreenshots = g_net.screenshots;
-		Settings.FastSavestates = g_net.fast_states;
 		Settings.SuperFXClockMultiplier = g_net.superfx;
 		if (g_net.cheats && !Cheat.enabled)
 			S9xCheatsEnable();
 		netplay::State().swap(g_net.offline);
 	};
 	Settings.SnapshotScreenshots = FALSE; // a state's picture isn't the game
-	// a state loaded without the whole reset before it (as RetroArch's Snes9x does for run-ahead and netplay): what a
-	// rollback does every few frames, and the same on every console
-	Settings.FastSavestates = TRUE;
 	if (Cheat.enabled)
 		S9xCheatsDisable(); // the game's own bytes back (a cheat on one console only would set them apart)
 	try
@@ -1712,9 +1715,10 @@ static bool NetStart(bool host, const std::string& address, uint16_t port, int p
 			undo();
 			return false;
 		}
-		// a game whose state doesn't come back exactly can't be kept the same on two consoles
-		netplay::State a, b;
-		const bool same = NetSave(a) && NetLoad(a) && NetSave(b) && StateHash(a) == StateHash(b);
+		// a game whose state doesn't come back exactly can't be kept the same on two consoles (both ways of loading)
+		netplay::State a, b, c;
+		const bool same = NetSave(a) && NetLoad(a) && NetSave(b) && NetLoad(a, true) && NetSave(c) &&
+			StateHash(a) == StateHash(b) && StateHash(a) == StateHash(c);
 		if (!same)
 		{
 			if (!a.empty())
@@ -1808,7 +1812,6 @@ void NetplayStop()
 	}
 	netplay::State().swap(g_net.offline);
 	Settings.SnapshotScreenshots = g_net.screenshots;
-	Settings.FastSavestates = g_net.fast_states;
 	Settings.SuperFXClockMultiplier = g_net.superfx;
 	ra::OnReset(); // the achievements (paused during the session) start over from the game as it is now
 	if (g_net.cheats && !Cheat.enabled && !ra::HardcoreActive())

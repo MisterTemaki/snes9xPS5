@@ -46,7 +46,8 @@ struct Setup
 struct Hooks
 {
 	std::function<bool(State&)> save;                 // the game's state now
-	std::function<bool(const State&)> load;           // back to a state save() gave
+	std::function<bool(const State&, bool rollback)> load; // back to a state save() gave (rollback: to run frames again,
+	                                                       // a quick load; otherwise the full one, the same on every console)
 	std::function<void(const Pads&, bool visible)> run; // one frame with these pads; !visible: a replay (no picture, no sound)
 	std::function<bool(const Setup&)> setup;          // before the host's state is loaded (both ends)
 	std::function<uint32_t(const State&)> hash;       // a checksum of the game's own bytes in a state (null: the whole state)

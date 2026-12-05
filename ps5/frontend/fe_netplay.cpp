@@ -562,7 +562,7 @@ struct Session::Impl
 		if (!Save(state))
 			return;
 		// the host takes the same way back into the state as the others (whatever loading fixes up, it does here too)
-		if (!hooks.load(state))
+		if (!hooks.load(state, false))
 		{
 			Fail("This game's state cannot be restored.");
 			return;
@@ -957,7 +957,7 @@ struct Session::Impl
 				Fail("This console can't take the host's settings.");
 				return false;
 			}
-			if (!hooks.load(state))
+			if (!hooks.load(state, false))
 			{
 				Fail("The host's game state could not be restored.");
 				return false;
@@ -1158,7 +1158,7 @@ struct Session::Impl
 			}
 		if (dirty != history.end())
 		{
-			if (!hooks.load(dirty->state))
+			if (!hooks.load(dirty->state, true))
 			{
 				Fail("Rollback state restore failed.");
 				return false;

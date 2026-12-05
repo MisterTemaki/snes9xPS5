@@ -619,8 +619,8 @@ On the same home network, the host's local address is enough. Across the interne
 - A VPN puts the consoles on one network (a router's VPN, for example).
 
 There is no lobby, no relay server and no automatic port opening (UPnP). The connection is not encrypted, and the
-consoles that join take the game the host sends them as it comes: a host running a modified app could make their app
-crash or show them something else. So play with people you know. Each 16 ms of round trip means about one frame run again when a press changes. Up to eight frames are
+consoles that join take the game the host sends them as it comes: a host running a modified app could crash their app
+or take control of it. So play with people you know. Each 16 ms of round trip means about one frame run again when a press changes. Up to eight frames are
 guessed ahead; past that, the game waits.
 
 **What every console must share**
@@ -630,8 +630,9 @@ guessed ahead; past that, the game waits.
   timing, game fixes, CPU timing and overclock, Super FX cycles, Up + Down, sprites per line, and a memory map forced
   for the ROM (LoROM, HiROM, interleaved...). A console that differs is refused, and told the first setting that
   differs.
-- For MSU-1 games, the same `.msu` and track files on every console. A console without them is refused; their
-  contents are not compared, so different files make the consoles disagree.
+- For MSU-1 games, the same `.msu` and track files on every console. A console without the `.msu` file (or the
+  `.msu1` pack) is refused. The track files are not compared: a track missing or different on one console makes the
+  consoles disagree, again and again.
 
 Games with a clock chip (S-RTC or SPC7110's clock, as in Daikaijuu Monogatari II and Far East of Eden Zero) can't be
 played over the network: they read each console's own time. Netplay refuses them.

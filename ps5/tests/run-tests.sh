@@ -2988,11 +2988,14 @@ npstart "$H" "$HPAD" "" "$H/root/roms/Msu Test.sfc"
 sleep 0.3
 npstart "$J" "$JPAD" "" "$J/root/roms/Msu Test.sfc" SNES9X_HOST_AUDIO_STATS=1
 wait
-read -r nz1 nz2 <<<"$(grep '\[host\] audio' "$J/out.txt" | sed 's/.*played, \([0-9]*\) non-zero.*/\1/' | sed -n '1p;$p' | tr '\n' ' ')"
-nz=$(( ${nz2:-0} - ${nz1:-0} ))
+# the joiner's audio during the session only: between the host's state loaded and its own game back (out.txt keeps the
+# app's lines and the host's audio counts in order)
+nz=$(awk '/epoch 1: the host.s state loaded/ { on = 1 } /game is back as it was before the session/ { on = 0 }
+	on && /\[host\] audio/ { n = $0; sub(/.*played, /, "", n); sub(/ non-zero.*/, "", n); if (first == "") first = n; last = n }
+	END { print (first == "" ? 0 : last - first) }' "$J/out.txt")
 rb=$(( $(nprb $H/root/logs/boot.log) + $(nprb $J/root/logs/boot.log) ))
 expect "[ \"\$(cat $H/rc.txt)\" = 0 ] && [ \"\$(cat $J/rc.txt)\" = 0 ] && grep -q 'epoch 1: the host.s state loaded' $J/root/logs/boot.log && grep -q 'game is back as it was before the session' $J/root/logs/boot.log" "MSU-1: the other console joins and gets its own game back after the host left"
-expect "[ $nz -gt 200000 ]" "... the host's track plays on it during the session, from its own files ($nz non-zero samples after the first count)"
+expect "[ $nz -gt 100000 ]" "... the host's track plays on it during the session, from its own files ($nz non-zero samples counted in the session)"
 expect "[ \"\$(nprs $H/root/logs/boot.log)\" = 0 ] && [ \"\$(nprs $J/root/logs/boot.log)\" = 0 ] && [ $rb -gt 0 ] && ! grep -q 'the game differs' $H/root/logs/boot.log" "... frames run again ($rb rollback(s) on the two) and the consoles never disagreed"
 expect "! grep -q 'runtime error\|AddressSanitizer' $H/out.txt $J/out.txt" "no sanitizer reports"
 
