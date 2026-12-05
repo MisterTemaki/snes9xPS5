@@ -3066,6 +3066,12 @@ d = open(sys.argv[1], 'rb').read()
 p = d.split(b'\n', 3); w, h = map(int, p[1].split()); i = (540 * w + 960) * 3
 r, g = p[3][i], p[3][i + 1]
 print('g' if g > 128 and r < 128 else 'r' if r > 128 and g < 128 else '?')" "$1" 2>/dev/null; }
+# two flips show the same picture: rows 100 to 899 (the on-screen messages are drawn below them)
+samepic() { python3 -c "
+import sys
+def rows(f):
+    d = open(f, 'rb').read(); p = d.split(b'\\n', 3); w, h = map(int, p[1].split()); return p[3][100 * w * 3:900 * w * 3]
+sys.exit(0 if rows(sys.argv[1]) == rows(sys.argv[2]) else 1)" "$1" "$2" 2>/dev/null; }
 firstgreen() { local f; for f in $(seq ${2:-96} $((${2:-96} + 14))); do [ "$(lagcol "$1/dump/flip$(printf %05d $f).ppm")" = g ] && { echo $f; return; }; done; echo none; }
 # a state file's game blocks, as fe_emu.cpp's StateHash takes them, without the ROM's file name (NAM: another folder here)
 statesum() { python3 -c "
@@ -3093,8 +3099,8 @@ g0=$(firstgreen "$T0"); g2=$(firstgreen "$T2")
 expect "[ $rc0 = 0 ] && [ $rc2 = 0 ]" "both runs exit 0 (got $rc0, $rc2)"
 expect "grep -q 'run-ahead ready: state [0-9]* bytes' $T2/root/logs/boot.log && ! grep -q 'run-ahead' $T0/root/logs/boot.log" "run_ahead=2: run-ahead checks the game's state once; without it, nothing"
 expect "[ \"$g0\" != none ] && [ \"$g2\" != none ] && [ \$(( $g0 - $g2 )) = 2 ]" "B answered two frames sooner with 2 frames of run-ahead (green from flip $g0 without, $g2 with)"
-expect "cmp -s $T2/dump/flip00060.ppm $T0/dump/flip00062.ppm && cmp -s $T2/dump/flip00120.ppm $T0/dump/flip00122.ppm" "with 2, the picture at flips 60 and 120 is the one without at 62 and 122 (the frame counter in the blue)"
-expect "! cmp -s $T0/dump/flip00060.ppm $T0/dump/flip00062.ppm" "... and the pictures do differ from frame to frame"
+expect "samepic $T2/dump/flip00060.ppm $T0/dump/flip00062.ppm && samepic $T2/dump/flip00120.ppm $T0/dump/flip00122.ppm" "with 2, the picture at flips 60 and 120 is the one without at 62 and 122 (the frame counter in the blue)"
+expect "! samepic $T0/dump/flip00060.ppm $T0/dump/flip00062.ppm" "... and the pictures do differ from frame to frame"
 expect "[ -f $T0/root/states/lag.000 ] && [ \"\$(statesum $T0/root/states/lag.000)\" = \"\$(statesum $T2/root/states/lag.000)\" ]" "the state saved at flip 150 is the same game state with run-ahead as without (its picture aside)"
 expect "! grep -q 'runtime error\|AddressSanitizer' $T0/out.txt $T2/out.txt" "no sanitizer reports"
 # b. the sound, sample for sample: an MSU-1 game (its track from files, then from a .msu1 pack), without run-ahead, with
@@ -3135,7 +3141,7 @@ python3 tests/make_test_rom.py "$T/root/roms/lag.sfc" lag >/dev/null
 printf 'run_ahead=3\n' >>"$T/root/snes9x-ps5.ini"
 rc=$(SNES9X_HOST_AHEAD_INEXACT=1 run "$T" "$PADA" "$DUMPS" "$T/root/roms/lag.sfc")
 expect "[ $rc = 0 ] && grep -q 'run-ahead: off for this game (its state does not come back exactly)' $T/root/logs/boot.log && ! grep -q 'run-ahead ready' $T/root/logs/boot.log" "a state that doesn't come back exactly: run-ahead off for the game"
-expect "[ \"\$(firstgreen $T)\" = \"$g0\" ] && cmp -s $T/dump/flip00062.ppm $T0/dump/flip00062.ppm" "... the game runs as without it (the same pictures)"
+expect "[ \"\$(firstgreen $T)\" = \"$g0\" ] && samepic $T/dump/flip00062.ppm $T0/dump/flip00062.ppm && samepic $T/dump/flip00122.ppm $T0/dump/flip00122.ppm" "... the game runs as without it (the same pictures)"
 # e. the setting's row: Settings (Triangle), Down to Run-ahead (after Super FX clock), Right twice: 2 frames, saved;
 #    then Left three times: round to 4
 T=$(newroot t46e)
@@ -3176,13 +3182,13 @@ printf 'rewind=1\n' >>"$T/root/snes9x-ps5.ini"
 TRI=1000
 rc=$(SNES9X_HOST_MIX_DUMP=$T/mix.raw run "$T" "0:0;121:$(printf %x $((0x$L2 | 0x$TRI)));151:0;220:$L3R3;222:0;232:$UP;234:0;240:$CROSS;242:0" "$(seq -s, 80 100),120,150,160" "$T/root/roms/lag.sfc")
 back=none
-for f in $(seq 80 100); do cmp -s "$T/dump/flip00150.ppm" "$T/dump/flip$(printf %05d $f).ppm" && back=$f; done
+for f in $(seq 80 100); do samepic "$T/dump/flip00150.ppm" "$T/dump/flip$(printf %05d $f).ppm" && back=$f; done
 fwd=none
-for f in $(seq 80 100); do cmp -s "$T/dump/flip00160.ppm" "$T/dump/flip$(printf %05d $f).ppm" && fwd=$f; done
+for f in $(seq 80 100); do samepic "$T/dump/flip00160.ppm" "$T/dump/flip$(printf %05d $f).ppm" && fwd=$f; done
 expect "[ $rc = 0 ] && grep -q 'rewind on: state [0-9]* bytes' $T/root/logs/boot.log" "rewind=1: the game's state kept from the first frame"
 expect "[ \"$back\" != none ] && [ \$(( 120 - $back )) -ge 28 ] && [ \$(( 120 - $back )) -le 31 ]" "30 flips with Rewind held went back 30 frames (the picture at 150 is the one at $back)"
 expect "[ \"$fwd\" != none ] && [ \$(( $fwd - $back )) = 10 ]" "... let go, the game goes on from there (the picture at 160 is the one at $fwd)"
-expect "! cmp -s $T/dump/flip00150.ppm $T/dump/flip00120.ppm" "... and the picture did change"
+expect "! samepic $T/dump/flip00150.ppm $T/dump/flip00120.ppm" "... and the picture did change"
 expect "! grep -q 'runtime error\|AddressSanitizer' $T/out.txt" "no sanitizer reports"
 # f. 4:3 integer height (aspect=4): 4x the lines (896), 4:3 of them wide (1194 at x 363)
 T=$(newroot t46f)
