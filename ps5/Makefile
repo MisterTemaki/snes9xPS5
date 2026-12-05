@@ -52,8 +52,9 @@ NETFS_WRAPPED := fopen fclose fread fseek fseeko ftell ftello rewind feof ferror
 # fopen on FreeBSD targets (unzip/ioapi.h), so a --wrap of these would leave __real_* undefined in the console link.
 # On the host, ioapi.h also turns stat and readdir into stat64 and readdir64 in files that include it first.
 NETFS_WRAPPED_LFS64 := fopen64 fseeko64 ftello64 stat64 lstat64 fstat64 readdir64 open64 pread64 lseek64
-# console only (netfs/netfs_shims_ps5.cpp): sockets that take SO_NBIO instead of fcntl, and a getaddrinfo that works in a native title
-NETFS_WRAPPED_PS5 := fcntl getaddrinfo freeaddrinfo
+# console only (netfs/netfs_shims_ps5.cpp): sockets that take SO_NBIO instead of fcntl. getaddrinfo and the rest of
+# <netdb.h> are mitrt's (mitrt/src/ps5rt_netdb.cpp, on libSceNet's resolver), linked ahead of the SDK's libc.a (2.12).
+NETFS_WRAPPED_PS5 := fcntl
 NETFS_WRAP_LLD := $(foreach s,$(NETFS_WRAPPED) $(NETFS_WRAPPED_PS5),--wrap=$(s))
 NETFS_WRAP_GCC := $(foreach s,$(NETFS_WRAPPED) $(NETFS_WRAPPED_LFS64),-Wl,--wrap=$(s))
 NETFS_SMB_SRC := netfs/backend_smb.cpp
@@ -62,8 +63,8 @@ NETFS_SRC := $(NETFS_CORE_SRC) $(NETFS_SMB_SRC) $(NETFS_NFS_SRC)
 # libsmb2 and libnfs (LGPL-2.1) are vendored into these folders, with their notices. While a folder is absent
 # its list is empty and nothing is built (versions: third_party/libsmb2/README.snes9xps5, third_party/libnfs/PATCHES.md).
 # libsmb2 is built from a config.h of ours (no CMake). It needs no
-# PS4_PLATFORM: prospero-clang defines __FreeBSD__, which selects libsmb2's FreeBSD headers. Its fcntl and
-# getaddrinfo calls reach the console shims through the --wrap list above.
+# PS4_PLATFORM: prospero-clang defines __FreeBSD__, which selects libsmb2's FreeBSD headers. Its fcntl calls reach the
+# console shim through the --wrap list above; getaddrinfo, getnameinfo and getprotobyname are mitrt's.
 LIBSMB2 := third_party/libsmb2
 LIBNFS := third_party/libnfs
 LIBSMB2_SRC := $(sort $(wildcard $(LIBSMB2)/lib/*.c))
@@ -292,18 +293,24 @@ send: $(PS5_OUT)/Snes9xPS5.elf
 	$(PS5_PAYLOAD_SDK)/bin/prospero-deploy -h $(PS5_HOST) -p $(PS5_PORT) $<
 
 # ---------------- the app (eboot.bin = Snes9x) ----------------
-# 2. A native PS5 title linked the way PS5SX2 links its eboot (ps5/coreorbis/link-vk.sh): the boilerplate's
-# app_crt.cpp (_start -> _init_env -> main) and app_cpp_runtime.cpp, the emulator's objects (the same ones,
-# compiled once), a PIE laid out by ps5-pie.ld (+ PS5SX2's ehframe.ld) against the SDK's system-module stubs
-# and its static libc++/libc++abi/libunwind/libc, every defined symbol local (PS5SX2's genmap.py result:
-# localize.map); then ps5-native-tool link (SCE dynamic tables, process parameters) and self --sign.
-# The folder carries sce_module/libc.prx, the C runtime module a native title needs: 1.4/1.5 had none and
-# the console stopped the app with PRX_SCE_MODULE_LOAD_ERROR (0xa0020102).
+# 2. A native PS5 title linked the way PS5SX2 links its eboot (ps5/coreorbis/link-vk.sh): the start-up and
+# operator new / delete of mitrt/ (MIT, our own: _start -> _init_env -> constructors -> main -> exit; mitrt/CLEANROOM.md
+# says how it was written, from interface facts only), its <netdb.h> (ps5rt_netdb.o) and its C locale functions
+# (mitrt/platform/src/ps5rt_locale.c), the emulator's objects (the same ones, compiled once), a PIE laid out by
+# ps5-pie.ld (+ PS5SX2's ehframe.ld) against the SDK's system-module stubs and its static libc++/libc++abi/libunwind/
+# libc, every defined symbol local (PS5SX2's genmap.py result: localize.map); then ps5-native-tool link (SCE dynamic
+# tables, process parameters) and self --sign. The folder carries sce_module/libc.prx, the C runtime module a native
+# title needs (1.4/1.5 had none and the console stopped the app with PRX_SCE_MODULE_LOAD_ERROR, 0xa0020102), written by
+# mitrt/tools/mkprx.py.
+# (Up to 2.11 these were the boilerplate's app_crt.cpp, app_cpp_runtime.cpp and libc_builder, GPL-3.0-or-later, and the
+# SDK's GPL libc.a(netdb.o) and libc.a(no-locale.o): none can be in a Snes9x program, whose licence is non-commercial.
+# mitrt is ps5-native-runtime-mit 67bb3df, vendored whole, as in Temakix RetroStation's Super Nintendo program; only its
+# runtime and ps5rt_locale.c are used.)
 NATIVE := proto/native
 NATIVE_TOOL := $(NATIVE)/build/host/ps5-native-tool
-LIBC_BUILDER := $(NATIVE)/build/host/libc-builder
+MITRT := mitrt
 LLD ?= ld.lld
-NATIVE_CLANG = PS5_PAYLOAD_SDK=$(PS5_PAYLOAD_SDK) sh $(NATIVE)/tooling/prospero-clang18
+LLVM_NM ?= llvm-nm
 SDK_LIB := $(PS5_PAYLOAD_SDK)/target/lib
 # every system-module stub but the two PS5SX2 leaves out (link-vk.sh), and not libkernel_sys / libkernel_web either
 # (2.10): a title can't load them (Media Player Classic PS5 1.5 picked libkernel_sys up through statfs and crashed at
@@ -317,16 +324,19 @@ $(NATIVE_TOOL): $(NATIVE)/tooling/native/native_app_builder.cpp $(NATIVE)/toolin
 	$(HOST_CXX_NATIVE) -std=c++20 -O2 -o $@ $^ -lz
 HOST_CXX_NATIVE ?= clang++
 
-$(LIBC_BUILDER): $(NATIVE)/tooling/native/libc_builder.cpp
+# sce_module/libc.prx: module "libc" with the Need_sceLibc marker and forwarders to libSceLibcInternal for the C
+# library functions the eboots import (mitrt/libc/exports.txt), and an initialiser that gives libkernel its thread
+# and heap hooks. Checked (mitrt/tests/check_prx.py: every export, relocation and the initialiser's calls, decoded
+# with objdump), then signed; deterministic: it must match mitrt/libc.prx.sha256.
+build/app/libc.prx: $(MITRT)/tools/mkprx.py $(MITRT)/tools/sceelf.py $(MITRT)/libc/exports.txt $(MITRT)/tests/check_prx.py \
+		$(MITRT)/libc.prx.sha256 $(NATIVE_TOOL)
 	@mkdir -p $(dir $@)
-	$(HOST_CXX_NATIVE) -std=c++20 -O2 -Wall -Wextra -Werror -o $@ $<
-
-# sce_module/libc.prx, deterministic: it must match the published digest (proto/native/libc.prx.sha256)
-build/app/libc.prx: $(LIBC_BUILDER) $(NATIVE_TOOL) $(wildcard $(NATIVE)/tooling/native/runtime/*.txt)
-	@mkdir -p $(dir $@)
-	$(LIBC_BUILDER) $(NATIVE)/tooling/native/runtime/api-surface.txt $(NATIVE)/tooling/native/runtime/imports.txt build/app/libc.raw.elf
+	python3 -B $(MITRT)/tools/mkprx.py --manifest $(MITRT)/libc/exports.txt --out build/app/libc.raw.elf \
+		--module-sdk 0x02000009 --companion-sdk 0x08050001
+	python3 -B $(MITRT)/tests/check_prx.py build/app/libc.raw.elf $(MITRT)/libc/exports.txt >build/app/libc.check.txt || \
+		{ cat build/app/libc.check.txt; exit 1; }
 	$(NATIVE_TOOL) self --sign --in build/app/libc.raw.elf --out $@
-	cd build/app && sha256sum --check --strict $(abspath $(NATIVE)/libc.prx.sha256)
+	cd build/app && sha256sum --check --strict $(abspath $(MITRT)/libc.prx.sha256)
 
 $(APP_OUT)/sce_module/libc.prx: build/app/libc.prx
 	@mkdir -p $(dir $@)
@@ -334,17 +344,29 @@ $(APP_OUT)/sce_module/libc.prx: build/app/libc.prx
 
 app: $(APP_FILES)
 
-# app_cpp_runtime.cpp (operator new / delete) with exceptions (2.10, as Stella PS5 1.0.2): a failed allocation throws
-# std::bad_alloc, as the C++ standard says, instead of stopping the app with SIGILL; the eboot's C++ runtime is whole
-# (below), so the throw reaches the catch the code has for it, or std::terminate, which the crash log reports
-APP_CRT_EH_app_crt := -fno-exceptions
-APP_CRT_EH_app_cpp_runtime := -fexceptions
-build/app/app_crt.o build/app/app_cpp_runtime.o: build/app/%.o: $(NATIVE)/tooling/native/%.cpp
+# operator new / delete (mitrt/src/ps5rt_new.cpp) with exceptions (2.10, as Stella PS5 1.0.2): a failed allocation
+# throws std::bad_alloc, as the C++ standard says, instead of stopping the app with SIGILL; the eboot's C++ runtime is
+# whole (below), so the throw reaches the catch the code has for it, or std::terminate, which the crash log reports
+MITRT_EH_ps5rt_start := -fno-exceptions
+MITRT_EH_ps5rt_new := -fexceptions
+MITRT_EH_ps5rt_netdb := -fno-exceptions
+build/app/ps5rt_start.o build/app/ps5rt_new.o build/app/ps5rt_netdb.o: build/app/%.o: $(MITRT)/src/%.cpp
 	@mkdir -p $(dir $@)
-	$(NATIVE_CLANG) -std=c++20 -O2 -Wall -Wextra $(APP_CRT_EH_$*) -fno-rtti -ffunction-sections -fdata-sections \
+	$(PS5_CXX) -std=c++20 -O2 -Wall -Wextra $(MITRT_EH_$*) -fno-rtti -ffunction-sections -fdata-sections \
 		-c -o $@ $<
+# The C locale functions libc++'s locale.cpp calls (newlocale, freelocale, the *_l family, __runes_for_locale,
+# localeconv, _DefaultRuneLocale...): mitrt's (MIT), an object of the link, so none is ever taken from the SDK's
+# libc.a(no-locale.o) (GPL-3.0-or-later). The Snes9x core's iostreams (memmap.cpp, bsx.cpp, bml.cpp) and fe_emu.cpp's
+# bring locale.cpp in.
+build/app/ps5rt_locale.o: $(MITRT)/platform/src/ps5rt_locale.c
+	@mkdir -p $(dir $@)
+	$(PS5_PAYLOAD_SDK)/bin/prospero-clang -std=gnu11 -O2 -Wall -Wextra -ffunction-sections -fdata-sections \
+		-I$(MITRT)/platform/include -c -o $@ $<
 
-EBOOT_OBJS = build/app/app_crt.o build/app/app_cpp_runtime.o $(PS5_CORE_OBJ) $(PS5_EMU_OBJ) $(PS5_ZLIB_OBJ) \
+MITRT_OBJS = build/app/ps5rt_start.o build/app/ps5rt_new.o build/app/ps5rt_netdb.o build/app/ps5rt_locale.o
+# the helper built into the eboot (helper_data.o: sent to the ELF loader when no helper answers) is a separate program,
+# carried as data: it is never linked with the eboot's code
+EBOOT_OBJS = $(MITRT_OBJS) $(PS5_CORE_OBJ) $(PS5_EMU_OBJ) $(PS5_ZLIB_OBJ) \
 	$(PS5_LIBSMB2_OBJ) $(PS5_LIBNFS_OBJ) $(PS5_LZMA7Z_OBJ) $(PS5_RCHEEVOS_OBJ) $(PS5_OUT)/helper_data.o
 # 2.10: the C++ runtime is the eboot's own, whole: libc++, libc++abi (__cxa_throw, the personality routine, the
 # type_info vtables) and libunwind (which finds the FDEs through ehframe.ld's __eh_frame_hdr_start), named before the
@@ -352,6 +374,12 @@ EBOOT_OBJS = build/app/app_crt.o build/app/app_cpp_runtime.o $(PS5_CORE_OBJ) $(P
 # __cxa_get_globals and the type_info / std exception vtables while __cxa_throw and the unwinder were static: the mix
 # Stella PS5 1.0 crashed with at its first throw. tools/check_imports.py refuses any C++ runtime import, any module
 # outside the allow-list and any symbol only libkernel_sys / libkernel_web has.
+# 2.12: the link writes every input it loads (--trace) to build/app/snes9x-pie.trace. No object from proto/native (the
+# boilerplate, GPL) may be one of them, mitrt's four objects must be, and of the SDK's libc.a only the members of
+# SDK_LIBC_ALLOWED may be (an allow-list, as Genesis Plus GX PS5's and FBNeo PS5's: no-locale.o, netdb.o and most of
+# that libc.a are GPL). Each allowed member is BSD, ISC or Apache-2.0 WITH LLVM-exception (tools/sdk-libc-notices.txt
+# carries their notices). Every check fails when it can't look (no trace, no symbols).
+SDK_LIBC_ALLOWED := assert.o arc4random.o emutls.o
 build/app/snes9x-pie.elf: $(EBOOT_OBJS) $(NATIVE)/tooling/native/ps5-pie.ld $(NATIVE)/tooling/native/ehframe.ld \
 		$(NATIVE)/tooling/native/app-symbols.map $(NATIVE)/tooling/native/localize.map tools/check_imports.py
 	$(LLD) -m elf_x86_64 -pie -z max-page-size=0x4000 --hash-style=gnu \
@@ -359,12 +387,32 @@ build/app/snes9x-pie.elf: $(EBOOT_OBJS) $(NATIVE)/tooling/native/ps5-pie.ld $(NA
 		--version-script $(NATIVE)/tooling/native/app-symbols.map --version-script $(NATIVE)/tooling/native/localize.map \
 		$(NETFS_WRAP_LLD) -e _start --no-dynamic-linker -o $@ $(EBOOT_OBJS) \
 		$(SDK_LIB)/libc++.a $(SDK_LIB)/libc++abi.a $(SDK_LIB)/libunwind.a \
-		--as-needed $(APP_STUBS) -L $(SDK_LIB) $(SDK_LIB)/libc.a -lpthread
+		--as-needed $(APP_STUBS) -L $(SDK_LIB) $(SDK_LIB)/libc.a -lpthread --trace >build/app/snes9x-pie.trace
 	python3 tools/check_imports.py $@ $(SDK_LIB) || { rm -f $@; exit 1; }
+	@test -s build/app/snes9x-pie.trace || { echo "$@: no link trace: the licence checks can't run"; rm -f $@; exit 1; }
+	@if grep -E '(^|/)proto/native/|(^|/)app_c(rt|pp_runtime)\.o' build/app/snes9x-pie.trace; then \
+		echo "$@: an object of the boilerplate (GPL) is linked in"; rm -f $@; exit 1; fi
+	@bad=$$(sed -n 's|^.*/libc\.a(\([^)]*\))$$|\1|p' build/app/snes9x-pie.trace | grep -vxF $(addprefix -e ,$(SDK_LIBC_ALLOWED))); \
+	if [ -n "$$bad" ]; then \
+		echo "$@: SDK libc.a members outside the allow-list (SDK_LIBC_ALLOWED) are linked in:" $$bad; \
+		echo "  (no-locale.o comes with a locale function mitrt's ps5rt_locale.c lacks, netdb.o with a <netdb.h> function"; \
+		echo "  ps5rt_netdb.cpp lacks; a new BSD/ISC/MIT member needs its notice in tools/sdk-libc-notices.txt)"; \
+		rm -f $@; exit 1; fi
+	@for o in ps5rt_start ps5rt_new ps5rt_netdb ps5rt_locale; do grep -q "^build/app/$$o.o$$" build/app/snes9x-pie.trace || \
+		{ echo "$@: mitrt's $$o.o is not in the link"; rm -f $@; exit 1; }; done
+	@$(LLVM_NM) -D $@ >$@.dynsym && test -s $@.dynsym || \
+		{ echo "$@: $(LLVM_NM) -D gave no symbols: the _DefaultRuneLocale check can't run"; rm -f $@ $@.dynsym; exit 1; }
+	@if grep -E ' U _DefaultRuneLocale$$' $@.dynsym; then \
+		echo "$@: _DefaultRuneLocale comes from the system: mitrt's ps5rt_locale.o must define it"; \
+		rm -f $@ $@.dynsym; exit 1; fi; rm -f $@.dynsym
+	@echo "$@: licence checks passed (mitrt's start-up, new/delete, netdb and locale; SDK libc.a: $(SDK_LIBC_ALLOWED) only)"
 
+# the eboot's version record names its components: the start-up object and the modules it loads (the tool's default
+# list starts with app_crt.o, which isn't in the link any more)
 build/app/eboot.elf: build/app/snes9x-pie.elf $(NATIVE_TOOL)
 	$(NATIVE_TOOL) link --in $< --out $@ --stub-dir $(SDK_LIB) --module-sdk 0x02000009 \
-		--companion-sdk 0x08050001 --file-name eboot.elf
+		--companion-sdk 0x08050001 --file-name eboot.elf --component ps5rt_start.o \
+		$$(readelf -dW $< | sed -n 's/.*(NEEDED).*\[\(.*\)\].*/--component \1/p')
 	python3 tools/prepare_console_elf.py --input $@ --output build/app/eboot-console-ready.elf
 
 $(APP_OUT)/eboot.bin: build/app/eboot.elf $(NATIVE_TOOL)

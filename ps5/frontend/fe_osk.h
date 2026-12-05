@@ -1,6 +1,6 @@
 // Snes9x PS5 frontend: an on-screen keyboard driven by the pad. The app has no other text input: the system's own
-// keyboard dialog (libSceImeDialog) is not among the imports a native title links (ps5/proto/native/tooling/native/
-// runtime/imports.txt) and cannot be tried without a console, so the keyboard is drawn here like the menus.
+// keyboard dialog (libSceImeDialog) is not among the modules a native title links (the boilerplate's import
+// manifest up to 2.11) and cannot be tried without a console, so the keyboard is drawn here like the menus.
 // SPDX-License-Identifier: MIT
 #pragma once
 

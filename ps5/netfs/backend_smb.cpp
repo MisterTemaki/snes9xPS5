@@ -143,8 +143,8 @@ std::string Join(const std::string& root, const std::string& path)
 	return path.empty() ? root : root + "/" + path;
 }
 
-// The IPv4 address of a dotted string or a name. getaddrinfo is the console's own when netfs wraps it
-// (netfs_shims_ps5.cpp: libSceNet's resolver), the system's on the host.
+// The IPv4 address of a dotted string or a name. getaddrinfo is mitrt's on the console (mitrt/src/ps5rt_netdb.cpp:
+// libSceNet's resolver), the system's on the host.
 bool ResolveV4(const std::string& name, in_addr& out)
 {
 	if (inet_pton(AF_INET, name.c_str(), &out) == 1)

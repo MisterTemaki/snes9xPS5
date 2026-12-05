@@ -1727,7 +1727,7 @@ for pair in frontend/data/cacert.pem:fe_tlshttp frontend/data/snes-nointro.tsv:f
 	make -n -W "${pair%%:*}" "build/host/port/frontend/${pair##*:}.o" 2>&1 | grep -q "frontend/${pair##*:}.cpp" || { deps_ok=0; echo "    not rebuilt: ${pair##*:}.o for ${pair%%:*}"; }
 done
 expect "[ $deps_ok = 1 ]" "a changed table, CA list, font, border or LZMA header rebuilds the object it is built into"
-# c. the eboot's operator new (proto/native/tooling/native/app_cpp_runtime.cpp): a failed allocation is std::bad_alloc
+# c. the eboot's operator new (mitrt/src/ps5rt_new.cpp): a failed allocation is std::bad_alloc
 mkdir -p "$WORK/t41-new"
 cat >"$WORK/t41-new/main.cpp" <<'EOF'
 #include <cstdint>
@@ -1747,10 +1747,28 @@ int main()
 	return caught == 3 && !q ? 0 : 1;
 }
 EOF
-g++ -std=c++20 -O1 -fno-rtti -o "$WORK/t41-new/rt" "$WORK/t41-new/main.cpp" proto/native/tooling/native/app_cpp_runtime.cpp -Wno-alloc-size-larger-than >"$WORK/t41-new/build.txt" 2>&1
+g++ -std=c++20 -O1 -fno-rtti -o "$WORK/t41-new/rt" "$WORK/t41-new/main.cpp" mitrt/src/ps5rt_new.cpp -Wno-alloc-size-larger-than >"$WORK/t41-new/build.txt" 2>&1
 "$WORK/t41-new/rt" >"$WORK/t41-new/out.txt" 2>&1
 rc=$?
 expect "[ $rc = 0 ] && grep -q 'caught 3, nothrow null' $WORK/t41-new/out.txt" "the eboot's operator new: a failed allocation throws std::bad_alloc (new, new[], aligned), nothrow gives null (got $rc: $(head -c 80 $WORK/t41-new/out.txt))"
+# c2. the MIT runtime (mitrt/, ps5-native-runtime-mit 67bb3df, 2.12): its own host tests (the start-up entered as the
+# loader would, every operator new / delete form, netdb on a fake resolver, a libc.prx written twice and checked) and
+# the platform layer's (the C locale functions among them); the boilerplate's start-up, allocator and libc.prx builder
+# are gone; the last PS5 link has mitrt's objects, none of the boilerplate's, and of the SDK's libc.a only the
+# allow-listed members (no GPL no-locale.o or netdb.o)
+sh mitrt/tests/host_test.sh "$WORK/t41-mitrt" >"$WORK/t41-mitrt.txt" 2>&1
+rc=$?
+expect "[ $rc = 0 ] && grep -q '^test_start: ok' $WORK/t41-mitrt.txt && grep -q '^test_new: ok' $WORK/t41-mitrt.txt && grep -q '^test_netdb: ok' $WORK/t41-mitrt.txt && grep -q '^host_test: ok' $WORK/t41-mitrt.txt" "mitrt's host tests: start-up order and exit status, operator new / delete, netdb on a fake resolver, libc.prx (got $rc: $(grep -m1 '^FAIL' $WORK/t41-mitrt.txt))"
+sh mitrt/platform/tests/host_test.sh "$WORK/t41-platform" >"$WORK/t41-platform.txt" 2>&1
+rc=$?
+expect "[ $rc = 0 ] && grep -q 'platform host_test: ok' $WORK/t41-platform.txt" "mitrt's platform layer's host tests (the C locale functions the eboot links: ps5rt_locale.c) (got $rc: $(grep -m1 '^FAIL' $WORK/t41-platform.txt))"
+expect "! git ls-files --error-unmatch proto/native/tooling/native/app_crt.cpp proto/native/tooling/native/app_cpp_runtime.cpp proto/native/tooling/native/libc_builder.cpp >/dev/null 2>&1" "the boilerplate's start-up, allocator and libc.prx builder are gone from the tree"
+if [ -f build/app/snes9x-pie.trace ] && [ -f build/app/libc.raw.elf ]; then
+	TR=build/app/snes9x-pie.trace
+	expect "grep -q '^build/app/ps5rt_start.o\$' $TR && grep -q '^build/app/ps5rt_new.o\$' $TR && grep -q '^build/app/ps5rt_netdb.o\$' $TR && grep -q '^build/app/ps5rt_locale.o\$' $TR && ! grep -q 'proto/native/\|app_crt\.o\|app_cpp_runtime\.o' $TR" "the last PS5 link: mitrt's start-up, allocator, netdb and C locale linked, no object of the boilerplate"
+	expect "[ -z \"\$(sed -n 's|^.*/libc\\.a(\\([^)]*\\))\$|\\1|p' $TR | grep -vxF -e assert.o -e arc4random.o -e emutls.o)\" ] && ! grep -q 'libc\\.a(no-locale\\.o)\\|libc\\.a(netdb\\.o)' $TR" "the last PS5 link: of the SDK's libc.a only assert.o, arc4random.o and emutls.o (no GPL no-locale.o or netdb.o)"
+	expect "(cd build/app && sha256sum --check --strict --status $(pwd)/mitrt/libc.prx.sha256) && python3 -B mitrt/tests/check_prx.py build/app/libc.raw.elf mitrt/libc/exports.txt >$WORK/t41-prx.txt" "the last PS5 build's libc.prx: checked and the pinned digest"
+fi
 # d. the start-up self-test (debug logs on): our throw and libc++'s caught (bad_alloc only on the console)
 T=$(newroot t41-exc)
 rc=$(run "$T" "0:0;30:$OPTIONS;32:0;40:$CROSS;42:0" "")
