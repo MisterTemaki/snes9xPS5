@@ -75,7 +75,8 @@ README, "`Snes9xPS5.elf`" always means the current release's ELF.
   has none: "não" came out as other characters).
 - MSU-1: a state saved while a track is picked but not playing opens that track again when it is loaded, so the game's
   next play command plays it (it stayed closed and silent); a quick load (run-ahead's, netplay's) leaves the same file
-  open as a load from a slot.
+  open as a load from a slot. Track 0, picked first after a reset, starts after its file's 8-byte header (the header
+  played as sound).
 
 **2.12:** **Netplay**: up to four players on up to four PS5 consoles, as RetroArch's netplay does it: one console
 hosts, the others join it by IP address and port, and rollback keeps the game from waiting on the network. It is on
