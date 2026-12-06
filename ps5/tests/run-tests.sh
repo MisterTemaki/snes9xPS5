@@ -2964,13 +2964,15 @@ press DOWN 4
 press CROSS')$(nphold 520 530 $CROSS)$(nphold 560 570 $CROSS)$(nphold 600 700 $CROSS)$(nphold 720 730 $CROSS)$(nphold 740 750 $CROSS);760:$L3R3;762:0;860:$CIRCLE;862:0$(npquit 1500)"
 npstart "$H" "$HPAD" "450,680,860,900,940" "$H/root/roms/np.sfc"
 sleep 0.3
-npstart "$J" "$JPAD" "450,650" "$J/root/roms/np.sfc" SNES9X_HOST_I18N_MISSING="$J/missing.txt"
+npstart "$J" "$JPAD" "430,450,470,490,510,530,650" "$J/root/roms/np.sfc" SNES9X_HOST_I18N_MISSING="$J/missing.txt"
 wait
 expect "[ \"\$(cat $H/rc.txt)\" = 0 ] && [ \"\$(cat $J/rc.txt)\" = 0 ]" "two consoles: both exit 0"
 expect "grep -q '\[netplay\] hosting on TCP $NPORT' $H/root/logs/boot.log && grep -q '\[netplay\] playing: player(s) 1 to 1 here' $H/root/logs/boot.log" "the host hosts from the pause menu's Netplay screen"
 expect "grep -q 'netplay_address=127.0.0.1' $J/root/snes9x-ps5.ini && grep -q '\[netplay\] joining 127.0.0.1 on TCP $NPORT' $J/root/logs/boot.log && grep -q '\[netplay\] playing: player(s) 2 to 2 here' $J/root/logs/boot.log" "the other types the host's address on the keyboard and joins as player 2"
 expect "grep -q 'epoch 1: the host.s state loaded' $J/root/logs/boot.log" "... and gets the host's game"
-expect "[ \"\$(pix $H/dump/flip00450.ppm 960 540)\" = 255,0,0 ] && [ \"\$(pix $J/dump/flip00450.ppm 960 540)\" = 255,0,0 ]" "player 1's B (the host's pad): red on both consoles"
+# (the other console red in one of its pictures from flip 430 to 530: it runs the host's frames a moment later)
+npred() { local f; for f in 430 450 470 490 510 530; do [ "$(pix $1/dump/flip00$f.ppm 960 540)" = 255,0,0 ] && return 0; done; return 1; }
+expect "[ \"\$(pix $H/dump/flip00450.ppm 960 540)\" = 255,0,0 ] && npred $J" "player 1's B (the host's pad): red on both consoles"
 expect "[ \"\$(pix $H/dump/flip00680.ppm 960 540)\" = 0,255,0 ] && [ \"\$(pix $J/dump/flip00650.ppm 960 540)\" = 0,255,0 ]" "player 2's B (the other console's pad): green on both"
 box=no
 for f in 00860 00900 00940; do [ "$(pix $H/dump/flip$f.ppm 960 965)" = 26,24,48 ] && box=yes; done
