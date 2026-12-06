@@ -3066,6 +3066,12 @@ d = open(sys.argv[1], 'rb').read()
 p = d.split(b'\n', 3); w, h = map(int, p[1].split()); i = (540 * w + 960) * 3
 r, g = p[3][i], p[3][i + 1]
 print('g' if g > 128 and r < 128 else 'r' if r > 128 and g < 128 else '?')" "$1" 2>/dev/null; }
+# Snes9x's on-screen message (yellow letters) at the bottom of a flip: y when there is one, n when not
+osdshown() { python3 -c "
+import sys
+d = open(sys.argv[1], 'rb').read(); p = d.split(b'\\n', 3); w, h = map(int, p[1].split()); px = p[3]
+n = sum(1 for y in range(940, h, 2) for x in range(0, w, 2) if px[(y * w + x) * 3] > 200 and px[(y * w + x) * 3 + 1] > 200 and px[(y * w + x) * 3 + 2] < 100)
+print('y' if n > 20 else 'n')" "$1" 2>/dev/null; }
 # two flips show the same picture: rows 100 to 899 (the on-screen messages are drawn below them)
 samepic() { python3 -c "
 import sys
@@ -3102,6 +3108,7 @@ expect "[ \"$g0\" != none ] && [ \"$g2\" != none ] && [ \$(( $g0 - $g2 )) = 2 ]"
 expect "samepic $T2/dump/flip00060.ppm $T0/dump/flip00062.ppm && samepic $T2/dump/flip00120.ppm $T0/dump/flip00122.ppm" "with 2, the picture at flips 60 and 120 is the one without at 62 and 122 (the frame counter in the blue)"
 expect "! samepic $T0/dump/flip00060.ppm $T0/dump/flip00062.ppm" "... and the pictures do differ from frame to frame"
 expect "[ -f $T0/root/states/lag.000 ] && [ \"\$(statesum $T0/root/states/lag.000)\" = \"\$(statesum $T2/root/states/lag.000)\" ]" "the state saved at flip 150 is the same game state with run-ahead as without (its picture aside)"
+expect "[ \"\$(osdshown $T0/dump/flip00062.ppm)\" = y ] && [ \"\$(osdshown $T2/dump/flip00062.ppm)\" = y ]" "the game's opening message is still up at flip 62 with run-ahead, as without (the frames run ahead don't use up its time)"
 expect "! grep -q 'runtime error\|AddressSanitizer' $T0/out.txt $T2/out.txt" "no sanitizer reports"
 # b. the sound, sample for sample: an MSU-1 game (its track from files, then from a .msu1 pack), without run-ahead, with
 #    2 and with 4 frames
@@ -3122,10 +3129,23 @@ for kind in files pack; do
 	done
 	B0=$WORK/t46b${kind}0; B2=$WORK/t46b${kind}2; B4=$WORK/t46b${kind}4
 	nz=$(python3 -c "import sys,array; a=array.array('h'); a.frombytes(open(sys.argv[1],'rb').read()); print(sum(1 for v in a if v))" "$B0/mix.raw" 2>/dev/null)
-	expect "[ \"${nz:-0}\" -gt 100000 ] && grep -q 'run-ahead ready' $B2/root/logs/boot.log && grep -q 'run-ahead ready' $B4/root/logs/boot.log" "MSU-1 ($kind): the track is heard (${nz:-0} non-zero samples) and run-ahead is on with 2 and 4"
+	if [ $kind = files ]; then
+		expect "[ \"${nz:-0}\" -gt 100000 ] && grep -q 'run-ahead ready' $B2/root/logs/boot.log && grep -q 'run-ahead ready' $B4/root/logs/boot.log" "MSU-1 ($kind): the track is heard (${nz:-0} non-zero samples) and run-ahead is on with 2 and 4"
+	else
+		expect "[ \"${nz:-0}\" -gt 100000 ] && [ \$(grep -c 'run-ahead: off for this game (its MSU-1 files are in a .msu1 pack)' $B4/root/logs/boot.log) = 1 ]" "MSU-1 ($kind): the track is heard (${nz:-0} non-zero samples); run-ahead off for the game (a .msu1 pack), said once"
+	fi
 	expect "[ -s $B0/mix.raw ] && cmp -s $B0/mix.raw $B2/mix.raw && cmp -s $B0/mix.raw $B4/mix.raw" "MSU-1 ($kind): every sample mixed is the same with 2 and 4 frames of run-ahead as without ($(stat -c %s $B0/mix.raw 2>/dev/null) bytes)"
 	expect "! grep -q 'runtime error\|AddressSanitizer' $B0/out.txt $B2/out.txt $B4/out.txt" "no sanitizer reports"
 done
+# b2. a battery save: written once with 2 frames of run-ahead, as without (not from the frames run ahead)
+T=$(newroot t46s)
+python3 tests/make_test_rom.py "$T/root/roms/save.sfc" sram >/dev/null
+printf 'run_ahead=2\n' >>"$T/root/snes9x-ps5.ini"
+rc=$(run "$T" "0:0;300:$L3R3;302:0;312:$UP;314:0;320:$CROSS;322:0" "" "$T/root/roms/save.sfc")
+expect "[ $rc = 0 ] && [ \$(grep -c 'battery save -> .*(ok)' $T/root/logs/boot.log) -ge 1 ] && [ \$(grep -c 'battery save -> .*(ok)' $T/root/logs/boot.log) = \$(grep -c 'battery save -> ' $T/root/logs/boot.log) ] && [ \"\$(head -c1 $T/root/saves/save.srm 2>/dev/null | od -An -tx1 | tr -d ' ')\" = 42 ]" "a battery save with run-ahead: written from the frame the game is on (\$(grep -c 'battery save -> ' $T/root/logs/boot.log) write(s)), \$42 in it"
+# b3. an MSU-1 game from a .msu1 pack: run-ahead off for it at once, said once (going back in a zip reads it from its start)
+T=$WORK/t46bpack2
+expect "grep -q 'run-ahead: off for this game (its MSU-1 files are in a .msu1 pack)' $T/root/logs/boot.log && ! grep -q 'run-ahead ready' $T/root/logs/boot.log" "MSU-1 from a .msu1 pack: run-ahead off for the game"
 # c. a game too slow for it (the host's budget set to nothing): off after 120 frames, said once; the game goes on (B
 #    held from flip 200 is answered as without run-ahead: as the run without it answered B held from 100, 100 flips later)
 T=$(newroot t46c)

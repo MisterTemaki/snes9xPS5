@@ -50,6 +50,8 @@ void S9xMSU1Init(void);
 void S9xMSU1Generate(size_t sample_count);
 // Snes9x PS5 2.13: set while run-ahead runs its frames (S9xMSU1Generate reads nothing then)
 extern bool8 S9xMSU1AheadFrames;
+// Snes9x PS5 2.13: a file of this game came from a .msu1 pack (run-ahead and rewind leave the game alone)
+bool S9xMSU1PackUsed(void);
 uint8 S9xMSU1ReadPort(uint8 port);
 void S9xMSU1WritePort(uint8 port, uint8 byte);
 size_t S9xMSU1Samples(void);

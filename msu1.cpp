@@ -21,6 +21,9 @@ size_t partial_frames;
 static int audioTrack = -1;
 // Snes9x PS5 2.13: run-ahead's frames (shown, then thrown away) leave the MSU-1 track alone
 bool8 S9xMSU1AheadFrames = FALSE;
+// Snes9x PS5 2.13: a file of this game came from a .msu1 pack (a zip): moving back in it means reading it again from its
+// start, so run-ahead and rewind leave such a game alone
+static bool packUsed = false;
 
 // Sample buffer
 static Resampler *msu_resampler = NULL;
@@ -90,6 +93,7 @@ STREAM S9xMSU1OpenFile(const char *msu_ext, bool skip_unpacked)
             if (port == UNZ_OK)
             {
                 file = new unzStream(unzFile);
+                packUsed = true;
             }
             else
                 unzClose(unzFile);
@@ -193,7 +197,13 @@ void S9xResetMSU(void)
 
 void S9xMSU1Init(void)
 {
+	packUsed = false;
 	DataOpen();
+}
+
+bool S9xMSU1PackUsed(void)
+{
+	return packUsed;
 }
 
 void S9xMSU1DeInit(void)
@@ -274,6 +284,9 @@ void S9xMSU1Generate(size_t sample_count)
 				else
 				{
 					MSU1.MSU1_STATUS &= ~(AudioPlaying | AudioRepeating);
+					// Snes9x PS5 2.13: the place kept with the file's (it stayed at the end: a load, which moves the file
+					// to MSU1_AUDIO_POS, then played the track from there instead of from its start)
+					MSU1.MSU1_AUDIO_POS = 8;
 					REVERT_STREAM(audioStream, 8, 0);
 				}
 			}
@@ -454,6 +467,19 @@ void S9xMSU1PostLoadState(void)
 			}
 			else
 				ReopenAudio();
+		}
+		else if (audioStream && audioTrack != int(MSU1.MSU1_CURRENT_TRACK))
+		{
+			// not playing, and another track than the state's open (picked in a frame run ahead): the state's track
+			// open again at its place, its flags as the state has them (a play command alone plays it, as it would have)
+			const uint8 status = MSU1.MSU1_STATUS;
+			const uint32 pos = MSU1.MSU1_AUDIO_POS;
+			if (AudioOpen())
+			{
+				MSU1.MSU1_AUDIO_POS = pos;
+				REVERT_STREAM(audioStream, MSU1.MSU1_AUDIO_POS, 0);
+			}
+			MSU1.MSU1_STATUS = status;
 		}
 
 		partial_frames = 0;

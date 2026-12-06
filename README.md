@@ -69,8 +69,10 @@ README, "`Snes9xPS5.elf`" always means the current release's ELF.
   shown, up to a minute or more.
 - **4:3 integer height** (Settings, Aspect ratio), jgenesis's per-axis scaling: the height a whole multiple of the
   game's lines (4x: 896), the width 4:3 of it (1194), so every line is as tall as the next and scanlines are even.
-- The Snes9x core up to the official repository's latest changes (2026-12-04): a snapshot fix, a CPU fix, and the
-  PPU's.
+- The Snes9x core up to the official repository's latest changes (2026-12-04): its FastROM / MEMSEL fix (CPU and
+  PPU) and its check of a state's screenshot size.
+- On-screen messages in the translated languages show their accented letters as plain ones (Snes9x's on-screen font
+  has none: "não" came out as other characters).
 
 **2.12:** **Netplay**: up to four players on up to four PS5 consoles, as RetroArch's netplay does it: one console
 hosts, the others join it by IP address and port, and rollback keeps the game from waiting on the network. It is on
@@ -476,19 +478,28 @@ Most games answer a button a frame or two after it is pressed, on top of the TV'
 the frame the game is on (heard, not shown), keeps its state, runs the next frames with the same buttons (not heard),
 shows the last one and puts the state back: what you see is the game a few frames ahead, so the answer shows at once.
 Set it to the game's own delay (1 or 2 for most games): more frames than the game needs makes it look as if the game
-guesses. The game's own frames are untouched: the sound is the same sample for sample, MSU-1 tracks included, battery
-saves and RetroAchievements see only the frame the game is on, and a state you save is the game's. It is off:
+guesses. The frames run ahead are thrown away: the sound is the one of the frame the game is on (the same sample for
+sample as without run-ahead, MSU-1 tracks included), the battery save is written from that frame, RetroAchievements
+looks only at it, and a state you save is the game's. It is off:
 - during netplay (every console runs the same frames; the row says *Off during netplay*) and while fast forwarding;
-- for a game whose state doesn't come back exactly (checked when the game starts), with a message;
-- for a game too slow for it (a frame with run-ahead taking more than 3/4 of a frame for 2 seconds: a Super FX game with
-  a high clock and 4 frames, say), with a message. Fewer frames may be fine for that game.
+- for a game whose state doesn't come back exactly (checked when the game starts), a game whose MSU-1 files are in a
+  `.msu1` pack (going back in a zip means reading it again from its start), and a Satellaview game (its broadcasts
+  aren't part of its state), with a message;
+- for a game too slow for it: 90 of 120 frames in a row taking more than 3/4 of a frame for the emulation and the state
+  kept and put back (the shader and the wait for the screen aside), or 3 frames in a row taking more than four frames'
+  time. A Super FX game with a high clock and 4 frames, say. A message says so.
+
+In the last two cases it stays off until the game is opened again (the row says *Off for this game*); fewer frames may
+then be fine for that game.
 
 **Rewind** (Settings or the pause menu, Rewind: Off or On; `rewind=1`). While it is on, the game's state is kept before
-every frame (each as the bytes that changed from the frame after it, up to 64 MB: a minute or more of most games, at
-most ten minutes). Hold **L2 + Triangle** (or the combination set in Controller shortcuts) in the game: it goes back a
+every frame (each as the bytes that changed from the frame after it, up to 64 MB: a minute or more of most games, and at
+most 36,000 frames, ten minutes at 60 frames a second). Hold **L2 + Triangle** (or the combination set in Controller shortcuts) in the game: it goes back a
 frame for every frame shown, without sound; let go and the game goes on from there. It is off in RetroAchievements'
-hardcore mode (RetroAchievements forbids it) and during netplay; what was kept is let go when you turn it off, when a
-netplay session starts and when another game is opened.
+hardcore mode (RetroAchievements forbids it), during netplay, and for a game whose MSU-1 files are in a `.msu1` pack or
+a Satellaview game (as run-ahead); what was kept is let go when you turn it off, when a netplay session starts and when
+another game is opened. With RetroAchievements (hardcore off), the frames shown going back don't count, and the
+achievements' progress starts over from where you let go.
 
 ## Cheats
 
@@ -559,7 +570,8 @@ Without an account nothing changes: the menus are 2.10's, and the app sends noth
   to PAL either; a game started with `snes9x.conf` forcing PAL (hardcore off) can't switch to hardcore until it is started
   again (the pause menu says so). Pausing many times in a row is limited, as
   RetroAchievements' library asks (pausing over and over would be a slow motion): "you can pause again in N s".
-- Fast forward (R2) and run-ahead stay: RetroAchievements allows them (run-ahead changes none of the game's own frames).
+- Fast forward (R2) and run-ahead stay: RetroAchievements allows them (with run-ahead, RetroAchievements looks only at
+  the frame the game is on, not at the frames run ahead).
   **Rewind is off** in hardcore mode (Settings shows *Off in hardcore mode*). Snes9x PS5 has no slow motion or frame
   advance.
 - **Turning hardcore on during a game resets the game** (RetroAchievements doesn't allow switching in the middle of a

@@ -321,12 +321,16 @@ std::string SettingValue(int s)
 		case S_RUNAHEAD:
 			if (c.run_ahead > 0 && emu::NetplayActive())
 				return T("Off during netplay"); // every console runs the same frames
+			if (c.run_ahead > 0 && emu::RunAheadOffForGame())
+				return T("Off for this game");
 			return c.run_ahead <= 0 ? T("Off") : c.run_ahead == 1 ? T("1 frame") : Fmt(T("%d frames"), c.run_ahead);
 		case S_REWIND:
 			if (c.rewind && ra::HardcoreActive())
 				return T("Off in hardcore mode"); // RetroAchievements forbids it
 			if (c.rewind && emu::NetplayActive())
 				return T("Off during netplay");
+			if (c.rewind && emu::RewindOffForGame())
+				return T("Off for this game");
 			return c.rewind ? Fmt(T("On (%s)"), T(shortcuts::Label(c.shortcut_rewind))) : std::string(T("Off"));
 		case S_COVERS: return YesNo(c.covers_download);
 		case S_LANGUAGE: return LanguageName(c.language);

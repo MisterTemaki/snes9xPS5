@@ -71,6 +71,9 @@ bool NetplayHost(uint16_t port, int players);
 bool NetplayJoin(const std::string& address, uint16_t port, int players);
 void NetplayStop();
 bool NetplayActive();
+// 2.13: run-ahead / rewind turned off for the game running (its state, its speed, a .msu1 pack, Satellaview, memory)
+bool RunAheadOffForGame();
+bool RewindOffForGame();
 bool NetplayIsHost();
 const netplay::Status& NetplayStatus();
 std::string NetplayError();   // why the last session stopped or couldn't start, translated ("" if nothing to say)
