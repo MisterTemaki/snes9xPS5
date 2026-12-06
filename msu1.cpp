@@ -194,6 +194,7 @@ void S9xResetMSU(void)
 	DataClose();
 
 	AudioClose();
+	failedTrack = -1; // Snes9x PS5 2.13: a file that didn't open is tried again after a reset (or a full load)
 
 	Settings.MSU1 = S9xMSU1ROMExists();
 }
@@ -384,6 +385,7 @@ void S9xMSU1WritePort(uint8 port, uint8 byte)
 		MSU1.MSU1_TRACK_SEEK &= 0x00FF;
 		MSU1.MSU1_TRACK_SEEK |= (byte << 8);
 		MSU1.MSU1_CURRENT_TRACK = MSU1.MSU1_TRACK_SEEK;
+		failedTrack = -1; // Snes9x PS5 2.13: the game picks a track: a file that didn't open before is tried again
 
 		MSU1.MSU1_STATUS &= ~AudioPlaying;
 		MSU1.MSU1_STATUS &= ~AudioRepeating;
@@ -455,12 +457,34 @@ static void ReopenAudio(void)
 	}
 }
 
+// Snes9x PS5 2.13: the state's track, picked but not playing, open again at its place with the state's flags (a play
+// command alone plays it, as it would have); a file that doesn't open isn't tried again by every quick load
+static void ReopenStopped(void)
+{
+	const uint8 status = MSU1.MSU1_STATUS;
+	const uint32 pos = MSU1.MSU1_AUDIO_POS;
+	if (AudioOpen())
+		REVERT_STREAM(audioStream, pos, 0);
+	else
+		failedTrack = MSU1.MSU1_CURRENT_TRACK;
+	MSU1.MSU1_STATUS = status;
+	MSU1.MSU1_AUDIO_POS = pos;
+}
+
+// Snes9x PS5 2.13: a track picked in the state (its place is set when its file opens) whose file opened
+static bool PickedTrack(void)
+{
+	return MSU1.MSU1_AUDIO_POS != 0 && !(MSU1.MSU1_STATUS & AudioError);
+}
+
 void S9xMSU1PostLoadState(void)
 {
 	// Snes9x PS5 2.13: a quick load (run-ahead's, every frame; netplay's rollback) moves the open files back to the state's
 	// places instead of opening them again (slow on a network share, and read again from the start in a .msu1 pack), and
 	// leaves the sample buffer to the frontend (run-ahead puts it back as it was; netplay's frames run again aren't heard).
-	// A file not open, or another track than the state's, goes the full way.
+	// A file not open, or another track than the state's, goes the full way. Both ways leave the same file open (netplay
+	// loads a state the full way at the start of a session and the quick way to run frames again: two consoles must
+	// play the same).
 	if (Settings.FastSavestates)
 	{
 		if (dataStream && dataStream->pos() != MSU1.MSU1_DATA_POS) // none open: the game has no data file (opened at load)
@@ -476,24 +500,15 @@ void S9xMSU1PostLoadState(void)
 			else
 				ReopenAudio();
 		}
-		else if (audioTrack != int(MSU1.MSU1_CURRENT_TRACK) && int(MSU1.MSU1_CURRENT_TRACK) != failedTrack &&
-				 (audioStream || audioTrack >= 0 || MSU1.MSU1_AUDIO_POS))
+		else if (!PickedTrack())
 		{
-			// not playing, and another track than the state's open, or none (picked in a frame run ahead, or a netplay
-			// guess): the state's track open again at its place, its flags as the state has them (a play command alone
-			// plays it, as it would have); a track whose file doesn't open isn't tried again by every load
-			const uint8 status = MSU1.MSU1_STATUS;
-			const uint32 pos = MSU1.MSU1_AUDIO_POS;
-			if (AudioOpen())
-			{
-				MSU1.MSU1_AUDIO_POS = pos;
-				REVERT_STREAM(audioStream, MSU1.MSU1_AUDIO_POS, 0);
-			}
-			else
-				failedTrack = MSU1.MSU1_CURRENT_TRACK;
-			MSU1.MSU1_STATUS = status;
-			MSU1.MSU1_AUDIO_POS = pos;
+			// not playing, and no track picked in the state (or its file didn't open): none open, as a full load leaves
+			// it (one picked in a frame run ahead, or a netplay guess, closed)
+			if (audioStream)
+				AudioClose();
 		}
+		else if (audioTrack != int(MSU1.MSU1_CURRENT_TRACK) && int(MSU1.MSU1_CURRENT_TRACK) != failedTrack)
+			ReopenStopped(); // not playing, another track than the state's open, or none
 		else if (audioStream && audioTrack == int(MSU1.MSU1_CURRENT_TRACK) && audioStream->pos() != MSU1.MSU1_AUDIO_POS)
 			REVERT_STREAM(audioStream, MSU1.MSU1_AUDIO_POS, 0); // the same track, moved in a frame run ahead
 
@@ -508,6 +523,8 @@ void S9xMSU1PostLoadState(void)
 
 	if (MSU1.MSU1_STATUS & AudioPlaying)
 		ReopenAudio();
+	else if (PickedTrack())
+		ReopenStopped(); // Snes9x PS5 2.13: picked, not playing: open too (as a quick load leaves it; a play command plays it)
 
 	if (msu_resampler)
 		msu_resampler->clear();

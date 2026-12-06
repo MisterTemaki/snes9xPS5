@@ -515,6 +515,22 @@ mkdir -p "$T/root/roms/Sub"
 python3 tests/make_test_rom.py "$T/root/roms/Sub/Msu Test.sfc" msu >/dev/null
 n=$(msu_run "$T")
 expect "[ \"${n:-1}\" -eq 0 ]" "without the MSU-1 files the same ROM is silent (${n:-?} non-zero samples)"
+# 2.13: a track picked and not playing when a state is saved: after the state's load, a play command alone plays it (the
+# load opens it again, as a quick load does: netplay loads both ways, and two consoles must play the same)
+msu_stop() { # dir pad -> the last "non-zero samples" count
+	SNES9X_HOST_AUDIO_STATS=1 run "$1" "$2" "" "$1/root/roms/Msu Stop.sfc" >/dev/null
+	grep '\[host\] audio' "$1/out.txt" | tail -1 | sed 's/.*played, \([0-9]*\) non-zero.*/\1/'
+}
+QUIT17="330:$L3R3;335:0;350:$UP;352:0;360:$CROSS;362:0"
+for v in load none; do
+	T=$(newroot t17s$v)
+	python3 tests/make_test_rom.py "$T/root/roms/Msu Stop.sfc" msustop >/dev/null
+	: >"$T/root/roms/Msu Stop.msu"
+	msu_pcm "$T/root/roms/Msu Stop-1.pcm"
+	if [ $v = load ]; then pad="0:0;60:110;62:0;120:140;122:0;180:$CROSS;300:0;$QUIT17"; else pad="0:0;$QUIT17"; fi # L2 + Up, L2 + Down
+	eval "n_$v=\$(msu_stop \"$T\" \"$pad\")"
+done
+expect "grep -q 'load state 0 .*: ok' $(dirname $T)/t17sload/root/logs/boot.log && [ \"${n_load:-0}\" -gt 20000 ] && [ \"${n_none:-1}\" -eq 0 ]" "a track picked but not playing in a state: after its load, B's play command plays it (${n_load:-0} non-zero samples; ${n_none:-?} without B)"
 
 echo "== 18. debug logs off: nothing written (app and helper), earlier logs kept; the setting switches them at once"
 TRIANGLE=1000

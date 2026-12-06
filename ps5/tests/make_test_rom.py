@@ -18,6 +18,8 @@ multitap) into work RAM $20-$27 every frame, and paints the backdrop from the B 
 player 2, blue for player 3 (mixed when several are held; black when none is).
 msu: an NTSC ROM that also starts MSU-1 track 1 at full volume, playing and repeating (write $2004/$2005 =
 track 1, $2006 = volume $FF, $2007 = play + repeat), as an MSU-1 patched game does.
+msustop (2.13): an NTSC ROM that picks MSU-1 track 1 at full volume without playing it, and plays it (once) while B is
+held (write $2007 = play in the NMI), as a game does that picks a track before its scene.
 lag / lagmsu (2.13, run-ahead): an NTSC ROM that answers B two frames late, as many games do: each NMI keeps B for
 three frames ($32 this one, $33 the one before, $34 two before) and paints the backdrop green from $34 (else red), with
 the frame counter ($11) in the blue bits, so every frame's picture is its own. lagmsu also plays MSU-1 track 1 (as msu).
@@ -27,7 +29,8 @@ import sys
 
 out = sys.argv[1]
 region = sys.argv[2] if len(sys.argv) > 2 else "ntsc"
-msu = region in ("msu", "lagmsu")
+msu = region in ("msu", "lagmsu", "msustop")
+msustop = region == "msustop"
 lag = region in ("lag", "lagmsu")
 ra = region == "ra"
 netplay = region == "netplay"
@@ -49,8 +52,9 @@ reset = bytes([
     0xA9, 0x01, 0x8D, 0x04, 0x20,  # LDA #$01; STA $2004  MSU-1 track, low byte
     0x9C, 0x05, 0x20,        # STZ $2005       high byte: loads track 1
     0xA9, 0xFF, 0x8D, 0x06, 0x20,  # LDA #$FF; STA $2006  volume
+]) + (b"" if msustop else bytes([
     0xA9, 0x03, 0x8D, 0x07, 0x20,  # LDA #$03; STA $2007  play + repeat
-]) if msu else b"") + (bytes([
+])) if msu else b"") + (bytes([
     0xA9, sram, 0x8F, 0x00, 0x00, 0x70,  # LDA #value; STA $700000  the battery RAM's first byte
 ]) if sram else b"") + (bytes([
     0xA9, 0x5A, 0x8F, 0x01, 0x00, 0x70,  # LDA #$5A; STA $700001  the battery RAM's second byte
@@ -73,7 +77,10 @@ nmi = bytes([
     0x85, 0x10,              # STA $10         the joypad's high byte (work RAM $7E0010)
 ]) if ra else b"") + bytes([
     0x29, 0x80,              # AND #$80        B
-    0xF0, 0x0F,              # BEQ red
+    0xF0, 0x14 if msustop else 0x0F,  # BEQ red
+]) + (bytes([
+    0xA9, 0x01, 0x8D, 0x07, 0x20,  # LDA #$01; STA $2007  msustop: play the track picked (once)
+]) if msustop else b"") + bytes([
     0x9C, 0x21, 0x21,        # STZ $2121
     0xA9, 0xE0, 0x8D, 0x22, 0x21,  # green 0x03E0
     0xA9, 0x03, 0x8D, 0x22, 0x21,

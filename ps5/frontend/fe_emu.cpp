@@ -206,6 +206,7 @@ struct Rewind
 	bool was_rewinding = false;            // the frame before went back (RetroAchievements starts over when it ends)
 	bool told = false;                     // the chord pressed on a game rewind is off for: said once
 	bool failed = false;                   // the state couldn't be kept (out of memory...): off for this game
+	const char* failed_why = nullptr;      // ... and the message that says why (shown again with the chord)
 	netplay::State next;                   // the state being kept, and the packing's room (no allocation per frame)
 	std::vector<uint8_t> packed;
 };
@@ -1774,6 +1775,10 @@ struct AheadExtras
 	{
 		GFX.InfoString = info;
 		GFX.InfoStringTimeout = info_timeout;
+		PutCounters();
+	}
+	void PutCounters() const
+	{
 		IPPU.FrameCount = frames;
 		IPPU.RenderedFramesCount = rendered;
 		IPPU.DisplayedRenderedFrameCount = displayed;
@@ -1805,6 +1810,8 @@ bool RunAhead(int n)
 	}
 	const double start = Now();
 	g_ahead.presenting = 0;
+	AheadExtras before; // the counters before the frame the game is on (for the frame shown: see below)
+	before.Take();
 	{
 		ScopedFlag hide(g_ahead.hide, true);
 		S9xMainLoop(); // the frame the game is on: heard, not shown
@@ -1850,7 +1857,9 @@ bool RunAhead(int n)
 		{
 			ScopedFlag hide(g_ahead.hide, i < n - 1);
 			IPPU.RenderThisFrame = i == n - 1; // only the frame shown is drawn
-			extras.Put(); // (each from the frame the game is on: Show FPS's counts as one frame after it, every time)
+			extras.Put(); // (each from the frame the game is on)
+			if (i == n - 1)
+				before.PutCounters(); // the frame shown counts as that frame did: Show FPS reads the same count in both
 			S9xMainLoop();
 		}
 	}
@@ -2010,10 +2019,11 @@ void RewindPush()
 	catch (const std::bad_alloc&)
 	{
 		g_rewind.failed = true;
+		g_rewind.failed_why = "Rewind: off for this game (not enough memory)";
 		g_rewind.size = 0;
 		RewindClear();
 		OrbisLog("[emu] rewind: the game's state can't be kept (out of memory or too large): off for this game");
-		Osd("%s", fe::T("Rewind: off for this game (not enough memory)"));
+		Osd("%s", fe::T(g_rewind.failed_why));
 	}
 }
 
@@ -2046,10 +2056,11 @@ void RewindStep()
 	if (!ok)
 	{
 		g_rewind.failed = true;
+		g_rewind.failed_why = "Rewind: off for this game (a kept state could not be loaded)";
 		g_rewind.size = 0;
 		RewindClear();
 		OrbisLog("[emu] rewind: a kept state could not be loaded: off for this game");
-		Osd("%s", fe::T("Rewind: off for this game (a kept state could not be loaded)"));
+		Osd("%s", fe::T(g_rewind.failed_why));
 	}
 }
 } // namespace
@@ -2170,7 +2181,7 @@ FrameResult RunFrame()
 		g_rewind.told = true;
 		Osd("%s", fe::T(Settings.BS ? "Rewind: off for this game (Satellaview broadcasts are not part of its state)" :
 			(Settings.MSU1 && S9xMSU1PackUsed()) ? "Rewind: off for this game (its MSU-1 files are in a .msu1 pack)" :
-			"Rewind: off for this game (not enough memory)"));
+			g_rewind.failed_why ? g_rewind.failed_why : "Rewind: off for this game (not enough memory)"));
 	}
 	if (rewinding || g.fast_forward || cfg.run_ahead <= 0)
 		g_ahead.over = 0; // frames not run ahead (a rewind, fast forward, the setting off) break a run of slow ones
