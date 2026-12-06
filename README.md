@@ -668,10 +668,11 @@ On the same home network, the host's local address is enough. Across the interne
 
 - The host's router forwards the TCP port (55435 by default; the Netplay screen's TCP port changes it) to the host PS5.
   The others then enter the host's internet address, which the Netplay screen shows (2.13: **This console's internet
-  address**, asked of api.ipify.org, or ipv4.icanhazip.com and checkip.amazonaws.com, when the screen opens; it is not
-  written to the logs). If the router's own internet address (on its status page) is another one, the provider shares
-  one address among its customers (CGNAT) and forwarding the port can't work: another player hosts, or the provider
-  gives the router an address of its own.
+  address**, asked over HTTP of api.ipify.org, or ipv4.icanhazip.com and checkip.amazonaws.com, when the screen opens;
+  it is not written to the logs). If the router's own internet address (on its status page) is another one: from
+  100.64.0.0 to 100.127.255.255, the provider shares one address among its customers (CGNAT) and forwarding the port
+  can't work (another player hosts, or the provider gives the router an address of its own); any other, a second
+  router stands in front of yours (the provider's), and it must forward the port too, or be set to bridge mode.
 - A VPN puts the consoles on one network (a router's VPN, for example).
 
 There is no lobby, no relay server and no automatic port opening (UPnP). The connection is not encrypted, and the
