@@ -191,7 +191,6 @@ struct Ahead
 	int over = 0;          // frames in a row far over the budget (a game made very slow: off at once)
 	uint32_t slow_frames = 0; // of the last kAheadWindow frames, those over the budget
 	uint32_t window = 0;      // frames in the window so far
-	uint32_t timed = 0;   // frames timed since the game started or the setting changed
 	int frames = 0;       // the setting those frames ran with
 };
 Ahead g_ahead;
@@ -205,6 +204,7 @@ struct Rewind
 	uint32 size = 0;                       // this game's state size (0: not set up yet)
 	bool active = false;                   // this frame goes back: not heard (S9xSyncSpeed)
 	bool was_rewinding = false;            // the frame before went back (RetroAchievements starts over when it ends)
+	bool told = false;                     // the chord pressed on a game rewind is off for: said once
 	bool failed = false;                   // the state couldn't be kept (out of memory...): off for this game
 	netplay::State next;                   // the state being kept, and the packing's room (no allocation per frame)
 	std::vector<uint8_t> packed;
@@ -1119,6 +1119,7 @@ bool LoadGame(const std::string& path)
 	bool loaded = false;
 	try
 	{
+		S9xMSU1ForgetPack(); // 2.13: another game: no .msu1 pack used yet
 		loaded = Memory.LoadROM(path.c_str());
 	}
 	catch (const std::bad_alloc&)
@@ -1555,6 +1556,7 @@ std::string HardcoreRefusal()
 void AfterMenu()
 {
 	g.wait_release = true;
+	g_ahead.over = 0; // 2.13: a menu breaks a run of slow frames
 	if (g_net.armed)
 		Net().Pause(false); // 2.12: this console's pause is over (the game waits until nobody is paused)
 }
@@ -1780,9 +1782,9 @@ struct AheadExtras
 };
 
 // The game too slow for run-ahead: of kAheadWindow frames in a row, kAheadSlow over the budget; or kAheadStuck frames in
-// a row over four frames' time each (a game the frames run ahead make very slow: off at once).
+// a row over kAheadStuckFrames frames' time each (a game the frames run ahead make very slow: off at once).
 constexpr uint32_t kAheadWindow = 120, kAheadSlow = 90;
-constexpr int kAheadStuck = 3;
+constexpr int kAheadStuck = 5, kAheadStuckFrames = 6;
 
 // False when run-ahead is off for this game (nothing ran: RunFrame runs the frame as usual).
 bool RunAhead(int n)
@@ -1797,7 +1799,6 @@ bool RunAhead(int n)
 	if (g_ahead.frames != n)
 	{
 		g_ahead.frames = n;
-		g_ahead.timed = 0;
 		g_ahead.window = g_ahead.slow_frames = 0;
 		g_ahead.over = 0;
 		g_ahead.cost = 0;
@@ -1849,6 +1850,7 @@ bool RunAhead(int n)
 		{
 			ScopedFlag hide(g_ahead.hide, i < n - 1);
 			IPPU.RenderThisFrame = i == n - 1; // only the frame shown is drawn
+			extras.Put(); // (each from the frame the game is on: Show FPS's counts as one frame after it, every time)
 			S9xMainLoop();
 		}
 	}
@@ -1865,21 +1867,22 @@ bool RunAhead(int n)
 	// the emulation, the state kept and put back: the drawing (a shader) and the wait for the screen left out
 	const double took = Now() - start - g_ahead.presenting;
 	const double frame = IsPal() ? 1.0 / 50 : 1.0 / 60;
-	g_ahead.timed++;
 	g_ahead.cost += took;
 	g_ahead.slow_frames += took > AheadBudget();
-	g_ahead.over = took > 4 * frame ? g_ahead.over + 1 : 0;
-	const bool stuck = g_ahead.over >= kAheadStuck;
-	if (stuck || ++g_ahead.window >= kAheadWindow)
+	g_ahead.window++;
+	g_ahead.over = took > kAheadStuckFrames * frame ? g_ahead.over + 1 : 0;
+	char detail[128] = "";
+	if (g_ahead.over >= kAheadStuck)
+		snprintf(detail, sizeof(detail), "too slow: %d frames in a row over %.0f ms with %d frame(s) ahead (the last %.1f ms)",
+			kAheadStuck, kAheadStuckFrames * frame * 1000, n, took * 1000);
+	else if (g_ahead.window >= kAheadWindow && g_ahead.slow_frames >= kAheadSlow)
+		snprintf(detail, sizeof(detail), "too slow: %.1f ms a frame with %d frame(s) ahead, %u of %u frames over %.1f ms",
+			g_ahead.cost / g_ahead.window * 1000, n, unsigned(g_ahead.slow_frames), unsigned(g_ahead.window),
+			AheadBudget() * 1000);
+	if (detail[0])
+		AheadOff("Run-ahead: off for this game (too slow with it)", detail);
+	if (g_ahead.window >= kAheadWindow)
 	{
-		if (stuck || g_ahead.slow_frames >= kAheadSlow)
-		{
-			char detail[128];
-			snprintf(detail, sizeof(detail), "too slow: %.1f ms a frame with %d frame(s) ahead, %u of %u frames over %.1f ms",
-				(stuck ? took : g_ahead.cost / g_ahead.window) * 1000, n, unsigned(g_ahead.slow_frames),
-				unsigned(g_ahead.window), AheadBudget() * 1000);
-			AheadOff("Run-ahead: off for this game (too slow with it)", detail);
-		}
 		g_ahead.window = g_ahead.slow_frames = 0;
 		g_ahead.cost = 0;
 	}
@@ -2046,7 +2049,7 @@ void RewindStep()
 		g_rewind.size = 0;
 		RewindClear();
 		OrbisLog("[emu] rewind: a kept state could not be loaded: off for this game");
-		Osd("%s", fe::T("Rewind: off for this game (not enough memory)"));
+		Osd("%s", fe::T("Rewind: off for this game (a kept state could not be loaded)"));
 	}
 }
 } // namespace
@@ -2161,6 +2164,16 @@ FrameResult RunFrame()
 	if (g_rewind.was_rewinding && !rewinding)
 		ra::OnReset(); // the achievements start over from where the rewind left the game (no progress from frames run again)
 	g_rewind.was_rewinding = rewinding;
+	if (cfg.rewind && !g_rewind.told && !g.wait_release && !g_net.armed && RewindOffForGame() &&
+		fe::shortcuts::JustPressed(physical, pressed_physical, bindings.shortcut_rewind))
+	{
+		g_rewind.told = true;
+		Osd("%s", fe::T(Settings.BS ? "Rewind: off for this game (Satellaview broadcasts are not part of its state)" :
+			(Settings.MSU1 && S9xMSU1PackUsed()) ? "Rewind: off for this game (its MSU-1 files are in a .msu1 pack)" :
+			"Rewind: off for this game (not enough memory)"));
+	}
+	if (rewinding || g.fast_forward || cfg.run_ahead <= 0)
+		g_ahead.over = 0; // frames not run ahead (a rewind, fast forward, the setting off) break a run of slow ones
 	if (rewinding)
 	{
 		RewindStep();

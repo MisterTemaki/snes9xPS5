@@ -24,6 +24,8 @@ bool8 S9xMSU1AheadFrames = FALSE;
 // Snes9x PS5 2.13: a file of this game came from a .msu1 pack (a zip): moving back in it means reading it again from its
 // start, so run-ahead and rewind leave such a game alone
 static bool packUsed = false;
+// Snes9x PS5 2.13: a track whose file didn't open (missing, or not an MSU-1 track): not tried again by a quick load
+static int failedTrack = -1;
 
 // Sample buffer
 static Resampler *msu_resampler = NULL;
@@ -143,6 +145,7 @@ static bool AudioOpen()
 
 		MSU1.MSU1_STATUS &= ~AudioError;
 		audioTrack = MSU1.MSU1_CURRENT_TRACK;
+		failedTrack = -1;
 		return true;
 	}
 
@@ -197,13 +200,18 @@ void S9xResetMSU(void)
 
 void S9xMSU1Init(void)
 {
-	packUsed = false;
 	DataOpen();
 }
 
 bool S9xMSU1PackUsed(void)
 {
 	return packUsed;
+}
+
+void S9xMSU1ForgetPack(void)
+{
+	packUsed = false;
+	failedTrack = -1;
 }
 
 void S9xMSU1DeInit(void)
@@ -468,10 +476,12 @@ void S9xMSU1PostLoadState(void)
 			else
 				ReopenAudio();
 		}
-		else if (audioStream && audioTrack != int(MSU1.MSU1_CURRENT_TRACK))
+		else if (audioTrack != int(MSU1.MSU1_CURRENT_TRACK) && int(MSU1.MSU1_CURRENT_TRACK) != failedTrack &&
+				 (audioStream || audioTrack >= 0 || MSU1.MSU1_AUDIO_POS))
 		{
-			// not playing, and another track than the state's open (picked in a frame run ahead): the state's track
-			// open again at its place, its flags as the state has them (a play command alone plays it, as it would have)
+			// not playing, and another track than the state's open, or none (picked in a frame run ahead, or a netplay
+			// guess): the state's track open again at its place, its flags as the state has them (a play command alone
+			// plays it, as it would have); a track whose file doesn't open isn't tried again by every load
 			const uint8 status = MSU1.MSU1_STATUS;
 			const uint32 pos = MSU1.MSU1_AUDIO_POS;
 			if (AudioOpen())
@@ -479,8 +489,13 @@ void S9xMSU1PostLoadState(void)
 				MSU1.MSU1_AUDIO_POS = pos;
 				REVERT_STREAM(audioStream, MSU1.MSU1_AUDIO_POS, 0);
 			}
+			else
+				failedTrack = MSU1.MSU1_CURRENT_TRACK;
 			MSU1.MSU1_STATUS = status;
+			MSU1.MSU1_AUDIO_POS = pos;
 		}
+		else if (audioStream && audioTrack == int(MSU1.MSU1_CURRENT_TRACK) && audioStream->pos() != MSU1.MSU1_AUDIO_POS)
+			REVERT_STREAM(audioStream, MSU1.MSU1_AUDIO_POS, 0); // the same track, moved in a frame run ahead
 
 		partial_frames = 0;
 		return;

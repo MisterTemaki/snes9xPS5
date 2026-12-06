@@ -486,7 +486,7 @@ looks only at it, and a state you save is the game's. It is off:
   `.msu1` pack (going back in a zip means reading it again from its start), and a Satellaview game (its broadcasts
   aren't part of its state), with a message;
 - for a game too slow for it: 90 of 120 frames in a row taking more than 3/4 of a frame for the emulation and the state
-  kept and put back (the shader and the wait for the screen aside), or 3 frames in a row taking more than four frames'
+  kept and put back (the shader and the wait for the screen aside), or 5 frames in a row taking more than six frames'
   time. A Super FX game with a high clock and 4 frames, say. A message says so.
 
 In the last two cases it stays off until the game is opened again (the row says *Off for this game*); fewer frames may
