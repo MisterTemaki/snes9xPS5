@@ -402,6 +402,10 @@ void S9xMSU1WritePort(uint8 port, uint8 byte)
 			{
 				MSU1.MSU1_AUDIO_POS = 8;
 			}
+			// Snes9x PS5 2.13: never inside the file's 8-byte header (the first pick after a reset took the "resume"
+			// branch for track 0, at 0: the header played as sound, and a load took the track for one never picked)
+			if (MSU1.MSU1_AUDIO_POS < 8)
+				MSU1.MSU1_AUDIO_POS = 8;
 
             REVERT_STREAM(audioStream, MSU1.MSU1_AUDIO_POS, 0);
 		}
@@ -466,7 +470,10 @@ static void ReopenStopped(void)
 	if (AudioOpen())
 		REVERT_STREAM(audioStream, pos, 0);
 	else
+	{
+		AudioClose(); // a file with a bad header stays open otherwise: a play command would play it as sound
 		failedTrack = MSU1.MSU1_CURRENT_TRACK;
+	}
 	MSU1.MSU1_STATUS = status;
 	MSU1.MSU1_AUDIO_POS = pos;
 }

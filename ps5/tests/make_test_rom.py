@@ -18,8 +18,8 @@ multitap) into work RAM $20-$27 every frame, and paints the backdrop from the B 
 player 2, blue for player 3 (mixed when several are held; black when none is).
 msu: an NTSC ROM that also starts MSU-1 track 1 at full volume, playing and repeating (write $2004/$2005 =
 track 1, $2006 = volume $FF, $2007 = play + repeat), as an MSU-1 patched game does.
-msustop (2.13): an NTSC ROM that picks MSU-1 track 1 at full volume without playing it, and plays it (once) while B is
-held (write $2007 = play in the NMI), as a game does that picks a track before its scene.
+msustop / msustop0 (2.13): an NTSC ROM that picks MSU-1 track 1 (msustop0: track 0) at full volume without playing it,
+and plays it (once) while B is held (write $2007 = play in the NMI), as a game does that picks a track before its scene.
 lag / lagmsu (2.13, run-ahead): an NTSC ROM that answers B two frames late, as many games do: each NMI keeps B for
 three frames ($32 this one, $33 the one before, $34 two before) and paints the backdrop green from $34 (else red), with
 the frame counter ($11) in the blue bits, so every frame's picture is its own. lagmsu also plays MSU-1 track 1 (as msu).
@@ -29,8 +29,9 @@ import sys
 
 out = sys.argv[1]
 region = sys.argv[2] if len(sys.argv) > 2 else "ntsc"
-msu = region in ("msu", "lagmsu", "msustop")
-msustop = region == "msustop"
+msu = region in ("msu", "lagmsu", "msustop", "msustop0")
+msustop = region in ("msustop", "msustop0")
+msu_track = 0 if region == "msustop0" else 1
 lag = region in ("lag", "lagmsu")
 ra = region == "ra"
 netplay = region == "netplay"
@@ -49,7 +50,7 @@ reset = bytes([
     0x9C, 0x22, 0x21,        # STZ $2122       high byte
     0xA9, 0x0F, 0x8D, 0x00, 0x21,  # LDA #$0F; STA $2100  screen on, full brightness
 ]) + (bytes([
-    0xA9, 0x01, 0x8D, 0x04, 0x20,  # LDA #$01; STA $2004  MSU-1 track, low byte
+    0xA9, msu_track, 0x8D, 0x04, 0x20,  # LDA #track; STA $2004  MSU-1 track, low byte (1; msustop0: 0)
     0x9C, 0x05, 0x20,        # STZ $2005       high byte: loads track 1
     0xA9, 0xFF, 0x8D, 0x06, 0x20,  # LDA #$FF; STA $2006  volume
 ]) + (b"" if msustop else bytes([

@@ -1766,6 +1766,10 @@ struct AheadExtras
 	{
 		info = GFX.InfoString;
 		info_timeout = GFX.InfoStringTimeout;
+		TakeCounters();
+	}
+	void TakeCounters()
+	{
 		frames = IPPU.FrameCount;
 		rendered = IPPU.RenderedFramesCount;
 		displayed = IPPU.DisplayedRenderedFrameCount;
@@ -1811,7 +1815,7 @@ bool RunAhead(int n)
 	const double start = Now();
 	g_ahead.presenting = 0;
 	AheadExtras before; // the counters before the frame the game is on (for the frame shown: see below)
-	before.Take();
+	before.TakeCounters();
 	{
 		ScopedFlag hide(g_ahead.hide, true);
 		S9xMainLoop(); // the frame the game is on: heard, not shown
