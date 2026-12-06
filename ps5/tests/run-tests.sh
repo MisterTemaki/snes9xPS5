@@ -3135,13 +3135,15 @@ rc=$(SNES9X_HOST_AHEAD_BUDGET_MS=0 run "$T" "0:0;200:$CROSS;230:0;260:$L3R3;262:
 gc=$(firstgreen "$T" 196)
 expect "[ $rc = 0 ] && [ \$(grep -c 'run-ahead: off for this game (too slow: ' $T/root/logs/boot.log) = 1 ]" "too slow: run-ahead off for the game, logged once with the time a frame took"
 expect "[ \"$gc\" != none ] && [ \$(( $gc - 100 )) = \"$g0\" ]" "... and from then on B is answered as without run-ahead (green from flip $gc)"
-# d. a state that doesn't come back exactly: off at once, the game as without run-ahead
+# d. a state that doesn't come back exactly: off at once, the game as without run-ahead; the message in Portuguese,
+#    shown in plain letters (Snes9x's on-screen font has no accents)
 T=$(newroot t46d)
 python3 tests/make_test_rom.py "$T/root/roms/lag.sfc" lag >/dev/null
-printf 'run_ahead=3\n' >>"$T/root/snes9x-ps5.ini"
+printf 'run_ahead=3\nlanguage=2\n' >>"$T/root/snes9x-ps5.ini"
 rc=$(SNES9X_HOST_AHEAD_INEXACT=1 run "$T" "$PADA" "$DUMPS" "$T/root/roms/lag.sfc")
 expect "[ $rc = 0 ] && grep -q 'run-ahead: off for this game (its state does not come back exactly)' $T/root/logs/boot.log && ! grep -q 'run-ahead ready' $T/root/logs/boot.log" "a state that doesn't come back exactly: run-ahead off for the game"
 expect "[ \"\$(firstgreen $T)\" = \"$g0\" ] && samepic $T/dump/flip00062.ppm $T0/dump/flip00062.ppm && samepic $T/dump/flip00122.ppm $T0/dump/flip00122.ppm" "... the game runs as without it (the same pictures)"
+expect "grep -q '\[osd\] Run-ahead: desligado neste jogo (o estado dele não volta exatamente) (shown as: Run-ahead: desligado neste jogo (o estado dele nao volta exatamente))' $T/root/logs/boot.log" "... the message in Portuguese, its accents shown as plain letters on the picture"
 # e. the setting's row: Settings (Triangle), Down to Run-ahead (after Super FX clock), Right twice: 2 frames, saved;
 #    then Left three times: round to 4
 T=$(newroot t46e)

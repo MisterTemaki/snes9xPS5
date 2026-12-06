@@ -1310,15 +1310,84 @@ void ApplySettings()
 	fe::border::Reselect();
 }
 
+namespace
+{
+// 2.13: Snes9x's on-screen font has ASCII only (its upper half is katakana): a translated message's accented letters as
+// their plain ones ("não" as "nao", "Größe" as "Groesse"), typographic quotes and dashes as ASCII, anything else as '?'.
+void FoldForOsd(const char* in, char* out, size_t size)
+{
+	static const struct
+	{
+		uint32_t cp;
+		const char* ascii;
+	} kFold[] = {
+		{0xC0, "A"}, {0xC1, "A"}, {0xC2, "A"}, {0xC3, "A"}, {0xC4, "Ae"}, {0xC5, "A"}, {0xC6, "AE"}, {0xC7, "C"},
+		{0xC8, "E"}, {0xC9, "E"}, {0xCA, "E"}, {0xCB, "E"}, {0xCC, "I"}, {0xCD, "I"}, {0xCE, "I"}, {0xCF, "I"},
+		{0xD1, "N"}, {0xD2, "O"}, {0xD3, "O"}, {0xD4, "O"}, {0xD5, "O"}, {0xD6, "Oe"}, {0xD9, "U"}, {0xDA, "U"},
+		{0xDB, "U"}, {0xDC, "Ue"}, {0xDD, "Y"}, {0xDF, "ss"}, {0xE0, "a"}, {0xE1, "a"}, {0xE2, "a"}, {0xE3, "a"},
+		{0xE4, "ae"}, {0xE5, "a"}, {0xE6, "ae"}, {0xE7, "c"}, {0xE8, "e"}, {0xE9, "e"}, {0xEA, "e"}, {0xEB, "e"},
+		{0xEC, "i"}, {0xED, "i"}, {0xEE, "i"}, {0xEF, "i"}, {0xF1, "n"}, {0xF2, "o"}, {0xF3, "o"}, {0xF4, "o"},
+		{0xF5, "o"}, {0xF6, "oe"}, {0xF9, "u"}, {0xFA, "u"}, {0xFB, "u"}, {0xFC, "ue"}, {0xFD, "y"}, {0xFF, "y"},
+		{0x152, "OE"}, {0x153, "oe"}, {0xAB, "\""}, {0xBB, "\""}, {0xA0, " "}, {0x2018, "'"}, {0x2019, "'"},
+		{0x201C, "\""}, {0x201D, "\""}, {0x2013, "-"}, {0x2014, "-"}, {0x2026, "..."}, {0xA1, "!"}, {0xBF, "?"},
+	};
+	size_t o = 0;
+	const unsigned char* p = reinterpret_cast<const unsigned char*>(in);
+	auto put = [&](const char* t) {
+		for (; *t && o + 1 < size; t++)
+			out[o++] = *t;
+	};
+	while (*p && o + 1 < size)
+	{
+		uint32_t cp = *p;
+		int extra = cp < 0x80 ? 0 : (cp & 0xE0) == 0xC0 ? 1 : (cp & 0xF0) == 0xE0 ? 2 : (cp & 0xF8) == 0xF0 ? 3 : -1;
+		if (extra < 0)
+		{
+			put("?");
+			p++;
+			continue;
+		}
+		cp = extra ? cp & (0x3F >> extra) : cp;
+		int k = 1;
+		for (; k <= extra && (p[k] & 0xC0) == 0x80; k++)
+			cp = (cp << 6) | (p[k] & 0x3F);
+		if (k <= extra) // cut short: one '?' for the lead byte, the rest read again
+		{
+			put("?");
+			p++;
+			continue;
+		}
+		p += 1 + extra;
+		if (cp < 0x80)
+		{
+			const char c[2] = {char(cp), 0};
+			put(c);
+			continue;
+		}
+		const char* t = "?";
+		for (const auto& f : kFold)
+			if (f.cp == cp)
+				t = f.ascii;
+		put(t);
+	}
+	out[o] = 0;
+}
+} // namespace
+
 void Osd(const char* fmt, ...)
 {
-	static char text[256]; // S9xSetInfoString keeps the pointer
+	char text[256];
+	static char shown[256]; // S9xSetInfoString keeps the pointer
 	va_list ap;
 	va_start(ap, fmt);
 	vsnprintf(text, sizeof(text), fmt, ap);
 	va_end(ap);
-	S9xSetInfoString(text);
-	OrbisLog("[osd] %s", text);
+	FoldForOsd(text, shown, sizeof(shown));
+	S9xSetInfoString(shown);
+	if (strcmp(text, shown) != 0)
+		OrbisLog("[osd] %s (shown as: %s)", text, shown);
+	else
+		OrbisLog("[osd] %s", text);
 }
 
 bool SaveState(int slot)
