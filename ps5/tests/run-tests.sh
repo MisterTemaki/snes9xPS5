@@ -2943,7 +2943,8 @@ print('%d,%d,%d' % tuple(p[3][i:i + 3]))" "$@" 2>/dev/null; }
 # a console's session counts, from boot.log's closing line: rollbacks, then resyncs
 nprb() { local n; n=$(sed -n 's/.*\[netplay\] the session: \([0-9]*\) rollback(s).*/\1/p' "$1" | tail -1); echo "${n:-0}"; }
 nprs() { sed -n 's/.*\[netplay\] the session: .* \([0-9]*\) resync(s).*/\1/p' "$1" | tail -1; }
-# a colour in one of a console's pictures (dir colour flip...): a console shows the other's pad a moment after its flip
+# a colour in one of a console's pictures (dir colour flip...): a console shows the other's pad at another flip than the
+# other's own (it started later, and its menus flip slower), so a window of pictures is looked at
 npcolour() { local d=$1 c=$2 f; shift 2; for f in "$@"; do [ "$(pix $d/dump/flip00$f.ppm 960 540)" = $c ] && return 0; done; return 1; }
 # Each console goes by its own flips, and the host starts first (by 0.3 s, about 20 flips, and more under load): a check of
 # the other console's pad on the host is placed well inside the hold. A console's menus flip slower than its game here
@@ -2964,16 +2965,16 @@ JPAD="0:0;$(npmenu 60 'press DOWN
 field 127.0.0.1
 press DOWN 4
 press CROSS')$(nphold 520 530 $CROSS)$(nphold 560 570 $CROSS)$(nphold 600 700 $CROSS)$(nphold 720 730 $CROSS)$(nphold 740 750 $CROSS);760:$L3R3;762:0;860:$CIRCLE;862:0$(npquit 1500)"
-npstart "$H" "$HPAD" "450,640,660,680,700,720,860,900,940" "$H/root/roms/np.sfc"
+npstart "$H" "$HPAD" "450,620,640,660,680,700,720,740,760,780,800,820,840,860,900,940" "$H/root/roms/np.sfc"
 sleep 0.3
-npstart "$J" "$JPAD" "430,450,470,490,510,530,650" "$J/root/roms/np.sfc" SNES9X_HOST_I18N_MISSING="$J/missing.txt"
+npstart "$J" "$JPAD" "300,320,340,360,380,400,420,440,460,480,500,520,540,560,650" "$J/root/roms/np.sfc" SNES9X_HOST_I18N_MISSING="$J/missing.txt"
 wait
 expect "[ \"\$(cat $H/rc.txt)\" = 0 ] && [ \"\$(cat $J/rc.txt)\" = 0 ]" "two consoles: both exit 0"
 expect "grep -q '\[netplay\] hosting on TCP $NPORT' $H/root/logs/boot.log && grep -q '\[netplay\] playing: player(s) 1 to 1 here' $H/root/logs/boot.log" "the host hosts from the pause menu's Netplay screen"
 expect "grep -q 'netplay_address=127.0.0.1' $J/root/snes9x-ps5.ini && grep -q '\[netplay\] joining 127.0.0.1 on TCP $NPORT' $J/root/logs/boot.log && grep -q '\[netplay\] playing: player(s) 2 to 2 here' $J/root/logs/boot.log" "the other types the host's address on the keyboard and joins as player 2"
 expect "grep -q 'epoch 1: the host.s state loaded' $J/root/logs/boot.log" "... and gets the host's game"
-expect "[ \"\$(pix $H/dump/flip00450.ppm 960 540)\" = 255,0,0 ] && npcolour $J 255,0,0 430 450 470 490 510 530" "player 1's B (the host's pad): red on both consoles"
-expect "npcolour $H 0,255,0 640 660 680 700 720 && [ \"\$(pix $J/dump/flip00650.ppm 960 540)\" = 0,255,0 ]" "player 2's B (the other console's pad): green on both"
+expect "[ \"\$(pix $H/dump/flip00450.ppm 960 540)\" = 255,0,0 ] && npcolour $J 255,0,0 300 320 340 360 380 400 420 440 460 480 500 520 540 560" "player 1's B (the host's pad): red on both consoles"
+expect "npcolour $H 0,255,0 620 640 660 680 700 720 740 760 780 800 820 840 && [ \"\$(pix $J/dump/flip00650.ppm 960 540)\" = 0,255,0 ]" "player 2's B (the other console's pad): green on both"
 box=no
 for f in 00860 00900 00940; do [ "$(pix $H/dump/flip$f.ppm 960 965)" = 26,24,48 ] && box=yes; done
 paused_at=$(sed -n 's/.*\[netplay\] waiting at frame \([0-9]*\): Netplay: paused on another console.*/\1/p' $H/root/logs/boot.log | tail -1)
@@ -2999,16 +3000,16 @@ printf 'netplay_port=%d\nnetplay_address=127.0.0.1\n' $NPORT >>"$J/root/snes9x-p
 L2UP=$(printf %x $((0x$L2 | 0x$UP))); L2DOWN=$(printf %x $((0x$L2 | 0x$DOWN)))
 HPAD="0:0;$(npmenu 60 'press DOWN 4
 press CROSS');380:$L2UP;382:0$(nphold 400 480 $CROSS);700:$L2DOWN;702:0$(npquit 1100)"
-JPAD="0:0;$(npmenu 60 'press DOWN 5
+JPAD="0:0;$(npmenu 120 'press DOWN 5
 press CROSS')$(nphold 600 680 $CROSS);800:$L2DOWN;802:0$(npquit 1000)"
-npstart "$H" "$HPAD" "540,620,640,660,680,700,720" "$H/root/roms/np.sfc" SNES9X_HOST_PADS=2 SNES9X_HOST_PAD2="0:0;500:4000;580:0"
+npstart "$H" "$HPAD" "540,600,620,640,660,680,700,720,740,760,780,800,820,840" "$H/root/roms/np.sfc" SNES9X_HOST_PADS=2 SNES9X_HOST_PAD2="0:0;500:4000;580:0"
 sleep 0.3
 npstart "$J" "$JPAD" "620,640,660,680" "$J/root/roms/np.sfc"
 wait
 expect "[ \"\$(cat $H/rc.txt)\" = 0 ] && [ \"\$(cat $J/rc.txt)\" = 0 ]" "two players on the host and one on the other: both exit 0"
 expect "grep -q 'playing: player(s) 1 to 2 here, epoch 1, multitap on' $H/root/logs/boot.log && grep -q 'playing: player(s) 3 to 3 here, epoch 1, multitap on' $J/root/logs/boot.log && grep -q 'port 2: multitap' $J/root/logs/boot.log" "players 1-2 on the host, 3 on the other, the multitap plugged in on both"
 expect "[ \"\$(pix $H/dump/flip00540.ppm 960 540)\" = 0,255,0 ]" "the host's second controller is player 2 (green)"
-expect "npcolour $H 0,0,255 620 640 660 680 700 720 && npcolour $J 0,0,255 620 640 660 680" "the other console's controller is player 3, on the multitap (blue on both)"
+expect "npcolour $H 0,0,255 600 620 640 660 680 700 720 740 760 780 800 820 840 && npcolour $J 0,0,255 620 640 660 680" "the other console's controller is player 3, on the multitap (blue on both)"
 expect "grep -q 'load state 0 .*: ok' $H/root/logs/boot.log && grep -q 'epoch 2 (the host.s game changed)' $H/root/logs/boot.log && grep -q 'epoch 2: the host.s state loaded' $J/root/logs/boot.log" "the host loads a state: every console gets it"
 expect "grep -q 'load state 0: refused, netplay' $J/root/logs/boot.log && grep -q 'Netplay: only the host can load a state' $J/root/logs/boot.log" "the other console can't load one (and says so)"
 expect "grep -q 'Player 3 left the game' $H/root/logs/boot.log && grep -q 'hosting: nobody else in (a console left)' $H/root/logs/boot.log" "it quits first: the host says player 3 left, and plays on alone"
@@ -3030,7 +3031,7 @@ printf 'netplay_port=%d\n' $NPORT >>"$H/root/snes9x-ps5.ini"
 printf 'netplay_port=%d\nnetplay_address=127.0.0.1\n' $NPORT >>"$J/root/snes9x-ps5.ini"
 HPAD="0:0;$(npmenu 60 'press DOWN 4
 press CROSS')$(nphold 300 320 $CROSS)$(nphold 400 420 $CROSS)$(nphold 500 520 $CROSS)$(nphold 600 620 $CROSS)$(npquit 900)"
-JPAD="0:0;$(npmenu 60 'press DOWN 5
+JPAD="0:0;$(npmenu 120 'press DOWN 5
 press CROSS')$(nphold 350 370 $CROSS)$(nphold 450 470 $CROSS)$(nphold 550 570 $CROSS)$(nphold 650 670 $CROSS)$(npquit 1100)"
 npstart "$H" "$HPAD" "" "$H/root/roms/Msu Test.sfc"
 sleep 0.3
@@ -3060,7 +3061,7 @@ printf 'netplay_port=%d\nnetplay_address=127.0.0.1\n' $NPORT >>"$J/root/snes9x-p
 npstart "$H" "0:0;$(npmenu 60 'press DOWN 4
 press CROSS')$(npquit 700)" "" "$H/root/roms/save.sfc"
 sleep 0.3
-npstart "$J" "0:0;$(npmenu 60 'press DOWN 5
+npstart "$J" "0:0;$(npmenu 120 'press DOWN 5
 press CROSS')$(npquit 500)" "" "$J/root/roms/save.sfc"
 wait
 srm_byte() { python3 -c "import sys; print(open(sys.argv[1], 'rb').read()[1])" "$1" 2>/dev/null; }
@@ -3077,7 +3078,7 @@ printf 'netplay_port=%d\nnetplay_address=127.0.0.1\n' $NPORT >>"$J/root/snes9x-p
 npstart "$H" "0:0;$(npmenu 60 'press DOWN 4
 press CROSS')$(npquit 500)" "" "$H/root/roms/np.sfc"
 sleep 0.3
-npstart "$J" "0:0;$(npmenu 60 'press DOWN 5
+npstart "$J" "0:0;$(npmenu 120 'press DOWN 5
 press CROSS
 wait 60')$(npquit 400)" "" "$J/root/roms/np.sfc"
 wait
