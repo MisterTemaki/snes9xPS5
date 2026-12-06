@@ -2918,7 +2918,7 @@ expect "[ \"\$(cat $T/rc.txt)\" = 0 ] && grep -q 'login keyboard open' $T/root/l
 expect "grep -q 'logging in as Tester with a password' $T/root/logs/boot.log && [ \$(ra_req r=login2 u=Tester password_ok=True) = 1 ] && grep -q 'Settings, RetroAchievements: Tester (1234 points)' $T/root/logs/boot.log && ! grep -q 'password login refused' $T/root/logs/boot.log" "then the password login goes through, alone"
 ra_stop
 
-echo "== 45. netplay (2.12): two and three consoles through the menus (the host's address typed on the keyboard), each player's pad on every console, the multitap for a third player, a pause on one console stops all, a state the host loads reaches the others, frames run again (rollback) in the real core without a disagreement, MSU-1 audio included, a console that joined keeps its battery save and gets its game back, another game refused, the texts translated"
+echo "== 45. netplay (2.12): two and three consoles through the menus (the host's address typed on the keyboard), each player's pad on every console, the multitap for a third player, a pause on one console stops all, a state the host loads reaches the others, frames run again (rollback) in the real core without a disagreement, MSU-1 audio included, a console that joined keeps its battery save and gets its game back, another game refused, the texts translated, this console's internet address on the Netplay screen (2.13)"
 # A console: the app in the background with its own root, at the display's pace (as on a PS5); rc in $t/rc.txt.
 npstart() { # dir pad dumps rom [VAR=value...]
 	local t=$1 pad=$2 dumps=$3 rom=$4
@@ -2959,9 +2959,9 @@ printf 'netplay_port=%d\nlanguage=2\n' $NPORT >>"$J/root/snes9x-ps5.ini"
 # host's address, Join a game; B (player 2) tapped at 520 and 560, held 600-700, tapped at 720 and 740; in its pause
 # menu 760-860 (everyone waits, then goes on); quits after the host left. (The taps: pads that change, so the console a
 # little ahead guesses wrong and runs frames again.)
-HPAD="0:0;$(npmenu 60 'press DOWN 4
+HPAD="0:0;$(npmenu 60 'press DOWN 5
 press CROSS')$(nphold 400 500 $CROSS)$(nphold 540 550 $CROSS)$(nphold 580 590 $CROSS)$(npquit 1300)"
-JPAD="0:0;$(npmenu 60 'press DOWN
+JPAD="0:0;$(npmenu 60 'press DOWN 2
 field 127.0.0.1
 press DOWN 4
 press CROSS')$(nphold 520 530 $CROSS)$(nphold 560 570 $CROSS)$(nphold 600 700 $CROSS)$(nphold 720 730 $CROSS)$(nphold 740 750 $CROSS);760:$L3R3;762:0;860:$CIRCLE;862:0$(npquit 1500)"
@@ -2998,9 +2998,9 @@ NPORT=$((NPORT + 1))
 printf 'netplay_port=%d\nnetplay_players=2\n' $NPORT >>"$H/root/snes9x-ps5.ini"
 printf 'netplay_port=%d\nnetplay_address=127.0.0.1\n' $NPORT >>"$J/root/snes9x-ps5.ini"
 L2UP=$(printf %x $((0x$L2 | 0x$UP))); L2DOWN=$(printf %x $((0x$L2 | 0x$DOWN)))
-HPAD="0:0;$(npmenu 60 'press DOWN 4
+HPAD="0:0;$(npmenu 60 'press DOWN 5
 press CROSS');380:$L2UP;382:0$(nphold 400 480 $CROSS);700:$L2DOWN;702:0$(npquit 1100)"
-JPAD="0:0;$(npmenu 120 'press DOWN 5
+JPAD="0:0;$(npmenu 120 'press DOWN 6
 press CROSS')$(nphold 600 680 $CROSS);800:$L2DOWN;802:0$(npquit 1000)"
 npstart "$H" "$HPAD" "540,600,620,640,660,680,700,720,740,760,780,800,820,840" "$H/root/roms/np.sfc" SNES9X_HOST_PADS=2 SNES9X_HOST_PAD2="0:0;500:4000;580:0"
 sleep 0.3
@@ -3029,9 +3029,9 @@ done
 NPORT=$((NPORT + 1))
 printf 'netplay_port=%d\n' $NPORT >>"$H/root/snes9x-ps5.ini"
 printf 'netplay_port=%d\nnetplay_address=127.0.0.1\n' $NPORT >>"$J/root/snes9x-ps5.ini"
-HPAD="0:0;$(npmenu 60 'press DOWN 4
+HPAD="0:0;$(npmenu 60 'press DOWN 5
 press CROSS')$(nphold 300 320 $CROSS)$(nphold 400 420 $CROSS)$(nphold 500 520 $CROSS)$(nphold 600 620 $CROSS)$(npquit 900)"
-JPAD="0:0;$(npmenu 120 'press DOWN 5
+JPAD="0:0;$(npmenu 120 'press DOWN 6
 press CROSS')$(nphold 350 370 $CROSS)$(nphold 450 470 $CROSS)$(nphold 550 570 $CROSS)$(nphold 650 670 $CROSS)$(npquit 1100)"
 npstart "$H" "$HPAD" "" "$H/root/roms/Msu Test.sfc"
 sleep 0.3
@@ -3058,10 +3058,10 @@ python3 -c "import sys; b = bytearray(2048); b[1] = 0x99; open(sys.argv[1], 'wb'
 NPORT=$((NPORT + 1))
 printf 'netplay_port=%d\n' $NPORT >>"$H/root/snes9x-ps5.ini"
 printf 'netplay_port=%d\nnetplay_address=127.0.0.1\n' $NPORT >>"$J/root/snes9x-ps5.ini"
-npstart "$H" "0:0;$(npmenu 60 'press DOWN 4
+npstart "$H" "0:0;$(npmenu 60 'press DOWN 5
 press CROSS')$(npquit 700)" "" "$H/root/roms/save.sfc"
 sleep 0.3
-npstart "$J" "0:0;$(npmenu 120 'press DOWN 5
+npstart "$J" "0:0;$(npmenu 120 'press DOWN 6
 press CROSS')$(npquit 500)" "" "$J/root/roms/save.sfc"
 wait
 srm_byte() { python3 -c "import sys; print(open(sys.argv[1], 'rb').read()[1])" "$1" 2>/dev/null; }
@@ -3075,15 +3075,34 @@ python3 tests/make_test_rom.py "$J/root/roms/np.sfc" ntsc >/dev/null
 NPORT=$((NPORT + 1))
 printf 'netplay_port=%d\n' $NPORT >>"$H/root/snes9x-ps5.ini"
 printf 'netplay_port=%d\nnetplay_address=127.0.0.1\n' $NPORT >>"$J/root/snes9x-ps5.ini"
-npstart "$H" "0:0;$(npmenu 60 'press DOWN 4
+npstart "$H" "0:0;$(npmenu 60 'press DOWN 5
 press CROSS')$(npquit 500)" "" "$H/root/roms/np.sfc"
 sleep 0.3
-npstart "$J" "0:0;$(npmenu 120 'press DOWN 5
+npstart "$J" "0:0;$(npmenu 120 'press DOWN 6
 press CROSS
 wait 60')$(npquit 400)" "" "$J/root/roms/np.sfc"
 wait
 expect "grep -q 'refused (1 rom)' $H/root/logs/boot.log && grep -q 'stopped: The host is playing another game, or another version of it.' $J/root/logs/boot.log" "another game: the host refuses it, the other is told why"
 expect "grep -q '\[netplay\] hosting: nobody else in' $H/root/logs/boot.log && ! grep -q 'epoch 1' $H/root/logs/boot.log" "... and the host's game goes on alone"
+
+# 2.13: the Netplay screen shows this console's internet address, asked of a public service (a local server here, that
+# answers as api.ipify.org does); a service that answers something else than an address gives none
+for v in ip bad; do
+	T=$(newroot t45$v)
+	python3 tests/make_test_rom.py "$T/root/roms/np.sfc" netplay >/dev/null
+	mkdir -p "$T/srv" && printf '203.0.113.7\n' >"$T/srv/ip.txt" && printf '<html>busy</html>\n' >"$T/srv/bad.txt"
+	PORT=18147
+	(cd "$T/srv" && exec python3 -m http.server $PORT --bind 127.0.0.1 >/dev/null 2>&1) &
+	SRVPID=$!
+	sleep 1
+	export SNES9X_PUBLIC_IP_URL="http://127.0.0.1:$PORT/$v.txt"
+	rc=$(OFFLINE= SNES9X_HOST_REALTIME=1 run "$T" "0:0;$(npmenu 60 'wait 120')$(npquit 400)" "" "$T/root/roms/np.sfc")
+	unset SNES9X_PUBLIC_IP_URL
+	kill $SRVPID 2>/dev/null
+done
+T=$(dirname $T)
+expect "grep -q 'internet address: http://127.0.0.1:18147/ip.txt answered' $T/t45ip/root/logs/boot.log && grep -q 'internet address (host build): 203.0.113.7' $T/t45ip/root/logs/boot.log" "the Netplay screen's internet address: the service's answer"
+expect "grep -q 'internet address: http://127.0.0.1:18147/bad.txt answered something else' $T/t45bad/root/logs/boot.log && ! grep -q 'internet address (host build)' $T/t45bad/root/logs/boot.log" "... and none from an answer that isn't an address"
 
 echo "== 46. run-ahead and 4:3 integer height (2.13): the frame shown is the one n frames ahead (a game that answers B two frames late answers at once with 2), the sound is the same sample for sample (MSU-1 included, from files or a .msu1 pack), the game's own frames and state are untouched; a state that doesn't come back or a game too slow turns it off; the setting's row; the 4:3 integer-height picture"
 # the backdrop at the picture's centre: g when green, r when red (lag.sfc paints green from B two frames before)

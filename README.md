@@ -73,6 +73,8 @@ README, "`Snes9xPS5.elf`" always means the current release's ELF.
   PPU) and its check of a state's screenshot size.
 - On-screen messages in the translated languages show their accented letters as plain ones (Snes9x's on-screen font
   has none: "não" came out as other characters).
+- **Netplay:** the Netplay screen shows this console's internet address, the one the others enter to join over the
+  internet (asked of a public service when the screen opens). See [Netplay](#netplay), "Over the internet".
 - MSU-1: a state saved while a track is picked but not playing opens that track again when it is loaded, so the game's
   next play command plays it (it stayed closed and silent); a quick load (run-ahead's, netplay's) leaves the same file
   open as a load from a slot. Track 0, picked first after a reset, starts after its file's 8-byte header (the header
@@ -633,8 +635,9 @@ more than eight frames behind.
 
 1. Every console opens the **same game**. The app compares the ROM's bytes, its patch included.
 2. On the host: **L3 + R3** (the pause menu), **Netplay**, **Host a game**, then **Resume**. Its game goes on while the
-   others join. The Netplay screen shows the address to give the others, for example *Hosting: the others join
-   192.168.0.10, TCP port 55435*.
+   others join. The Netplay screen shows the address to give the others, for example *Hosting: on this network the
+   others join 192.168.0.10; over the internet, 203.0.113.7 (the router forwards TCP port 55435 to this console)*.
+   Its row **This console's internet address** has the internet one (see "Over the internet" below).
 3. On each of the others: the pause menu, **Netplay**, **Host's address** (typed on the keyboard), **Join a game**. Then
    **Resume** once the screen says *Player 2* (or 3, or 4).
 4. Each console's controllers 1 to n play: **Players on this console**, 1 to 4. Players are numbered in the order they
@@ -664,7 +667,11 @@ more than eight frames behind.
 On the same home network, the host's local address is enough. Across the internet, there are two ways:
 
 - The host's router forwards the TCP port (55435 by default; the Netplay screen's TCP port changes it) to the host PS5.
-  The others then enter the host's public IP address.
+  The others then enter the host's internet address, which the Netplay screen shows (2.13: **This console's internet
+  address**, asked of api.ipify.org, or ipv4.icanhazip.com and checkip.amazonaws.com, when the screen opens; it is not
+  written to the logs). If the router's own internet address (on its status page) is another one, the provider shares
+  one address among its customers (CGNAT) and forwarding the port can't work: another player hosts, or the provider
+  gives the router an address of its own.
 - A VPN puts the consoles on one network (a router's VPN, for example).
 
 There is no lobby, no relay server and no automatic port opening (UPnP). The connection is not encrypted, and the

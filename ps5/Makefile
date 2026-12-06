@@ -87,7 +87,7 @@ EMU_SRC := coreorbis/main-boot.cpp \
 	frontend/fe_emu.cpp frontend/fe_menu.cpp frontend/fe_netscreen.cpp frontend/fe_osk.cpp frontend/fe_ui.cpp frontend/fe_settings.cpp frontend/fe_i18n.cpp frontend/fe_text.cpp \
 	frontend/fe_games.cpp frontend/fe_http.cpp frontend/fe_covers.cpp frontend/fe_shelf.cpp frontend/fe_border.cpp frontend/fe_borderimg.cpp frontend/fe_borderfetch.cpp \
 	frontend/fe_prefetch.cpp frontend/fe_coverfetch.cpp frontend/fe_coverworker.cpp frontend/fe_7z.cpp \
-	frontend/fe_ra.cpp frontend/fe_ramenu.cpp frontend/fe_ranet.cpp frontend/fe_rahash.cpp frontend/fe_netplay.cpp $(NETFS_SRC)
+	frontend/fe_ra.cpp frontend/fe_ramenu.cpp frontend/fe_ranet.cpp frontend/fe_rahash.cpp frontend/fe_netplay.cpp frontend/fe_publicip.cpp $(NETFS_SRC)
 # the payloads: the helper, and the installer (= helper + install)
 # (the helper also downloads the covers in the background: fe_coverworker.cpp, with the app's HTTPS code; 2.10:
 # ProsperoAppPlace.cpp, where the console runs the app from, reads the mount table there -- statfs / getfsstat, from
