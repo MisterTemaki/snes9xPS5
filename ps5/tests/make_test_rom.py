@@ -51,7 +51,7 @@ reset = bytes([
     0xA9, 0x0F, 0x8D, 0x00, 0x21,  # LDA #$0F; STA $2100  screen on, full brightness
 ]) + (bytes([
     0xA9, msu_track, 0x8D, 0x04, 0x20,  # LDA #track; STA $2004  MSU-1 track, low byte (1; msustop0: 0)
-    0x9C, 0x05, 0x20,        # STZ $2005       high byte: loads track 1
+    0x9C, 0x05, 0x20,        # STZ $2005       high byte: loads the track
     0xA9, 0xFF, 0x8D, 0x06, 0x20,  # LDA #$FF; STA $2006  volume
 ]) + (b"" if msustop else bytes([
     0xA9, 0x03, 0x8D, 0x07, 0x20,  # LDA #$03; STA $2007  play + repeat

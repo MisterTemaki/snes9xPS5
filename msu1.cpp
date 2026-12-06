@@ -127,14 +127,13 @@ static bool AudioOpen()
     audioStream = S9xMSU1OpenFile(extension.c_str());
 	if (audioStream)
 	{
-		if (GETC_STREAM(audioStream) != 'M')
+		// Snes9x PS5 2.13: a file with a bad header is closed (left open, a load could leave it to a play command)
+		if (GETC_STREAM(audioStream) != 'M' || GETC_STREAM(audioStream) != 'S' || GETC_STREAM(audioStream) != 'U' ||
+			GETC_STREAM(audioStream) != '1')
+		{
+			AudioClose();
 			return false;
-		if (GETC_STREAM(audioStream) != 'S')
-			return false;
-		if (GETC_STREAM(audioStream) != 'U')
-			return false;
-		if (GETC_STREAM(audioStream) != '1')
-			return false;
+		}
 
         READ_STREAM((char *)&audioLoopPos, 4, audioStream);
 		audioLoopPos = GET_LE32(&audioLoopPos);
@@ -280,7 +279,7 @@ void S9xMSU1Generate(size_t sample_count)
 			{
 				if (MSU1.MSU1_STATUS & AudioRepeating)
 				{
-					if (audioLoopPos < MSU1.MSU1_AUDIO_POS)
+					if (audioLoopPos >= 8 && audioLoopPos < MSU1.MSU1_AUDIO_POS) // (Snes9x PS5 2.13: not inside the header)
 					{
 						MSU1.MSU1_AUDIO_POS = audioLoopPos;
 					}
@@ -470,10 +469,7 @@ static void ReopenStopped(void)
 	if (AudioOpen())
 		REVERT_STREAM(audioStream, pos, 0);
 	else
-	{
-		AudioClose(); // a file with a bad header stays open otherwise: a play command would play it as sound
 		failedTrack = MSU1.MSU1_CURRENT_TRACK;
-	}
 	MSU1.MSU1_STATUS = status;
 	MSU1.MSU1_AUDIO_POS = pos;
 }

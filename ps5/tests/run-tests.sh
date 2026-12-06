@@ -538,7 +538,7 @@ for v in load none ahead ahead0; do
 	eval "n_$v=\$(msu_stop \"$T\" \"$pad\")"
 done
 expect "grep -q 'load state 0 .*: ok' $(dirname $T)/t17sload/root/logs/boot.log && [ \"${n_load:-0}\" -gt 20000 ] && [ \"${n_none:-1}\" -eq 0 ]" "a track picked but not playing in a state: after its load, B's play command plays it (${n_load:-0} non-zero samples; ${n_none:-?} without B)"
-expect "grep -q 'run-ahead ready' $(dirname $T)/t17sahead/root/logs/boot.log && grep -q 'run-ahead ready' $(dirname $T)/t17sahead0/root/logs/boot.log && [ \"${n_ahead:-0}\" -gt 20000 ] && [ \"${n_ahead0:-0}\" -gt 20000 ]" "with run-ahead, the track picked (1, and 0) plays on B's play command (${n_ahead:-0} and ${n_ahead0:-0} non-zero samples)"
+expect "grep -q 'run-ahead ready' $(dirname $T)/t17sahead/root/logs/boot.log && grep -q 'run-ahead ready' $(dirname $T)/t17sahead0/root/logs/boot.log && ! grep -q 'run-ahead: off' $(dirname $T)/t17sahead/root/logs/boot.log $(dirname $T)/t17sahead0/root/logs/boot.log && [ \"${n_ahead:-0}\" -gt 20000 ] && [ \"${n_ahead0:-0}\" -gt 20000 ]" "with run-ahead, the track picked (1, and 0) plays on B's play command (${n_ahead:-0} and ${n_ahead0:-0} non-zero samples)"
 
 echo "== 18. debug logs off: nothing written (app and helper), earlier logs kept; the setting switches them at once"
 TRIANGLE=1000
