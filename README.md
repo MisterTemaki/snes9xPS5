@@ -671,8 +671,9 @@ On the same home network, the host's local address is enough. Across the interne
   address**, asked over HTTP of api.ipify.org, or ipv4.icanhazip.com and checkip.amazonaws.com, when the screen opens;
   it is not written to the logs). If the router's own internet address (on its status page) is another one: from
   100.64.0.0 to 100.127.255.255, the provider shares one address among its customers (CGNAT) and forwarding the port
-  can't work (another player hosts, or the provider gives the router an address of its own); any other, a second
-  router stands in front of yours (the provider's), and it must forward the port too, or be set to bridge mode.
+  can't work (another player hosts, or the provider gives the router an address of its own); a home-network one
+  (10.x, 172.16-31.x, 192.168.x), a second router stands in front of yours (often the provider's box): it must forward
+  the port too, or be set to bridge mode (ask the provider; on a 4G/5G router it is often CGNAT again).
 - A VPN puts the consoles on one network (a router's VPN, for example).
 
 There is no lobby, no relay server and no automatic port opening (UPnP). The connection is not encrypted, and the

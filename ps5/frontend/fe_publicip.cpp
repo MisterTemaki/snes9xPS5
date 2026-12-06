@@ -9,7 +9,6 @@
 #include "fe_publicip.h"
 
 #include "OrbisPaths.h"
-#include "ProsperoSce.h"
 #include "ProsperoThread.h"
 
 #include <arpa/inet.h>
@@ -23,17 +22,8 @@
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
-#include <sys/time.h>
 #include <unistd.h>
 #include <vector>
-
-#ifdef __PROSPERO__
-extern "C" {
-int sceNetResolverCreate(const char* name, int pool, int flags);
-int sceNetResolverStartNtoa(int resolver, const char* hostname, uint32_t* addr, int timeout_us, int retries, int flags);
-int sceNetResolverDestroy(int resolver);
-}
-#endif
 
 namespace fe
 {
@@ -41,7 +31,7 @@ namespace publicip
 {
 namespace
 {
-constexpr int kTimeoutMs = 5000; // to connect, and for each send and read
+constexpr double kRequestSeconds = 6; // a service's whole request: connect, send, the answer
 
 double Seconds()
 {
@@ -70,8 +60,8 @@ std::string AddressIn(const std::string& body)
 	return inet_pton(AF_INET, text.c_str(), &a) == 1 ? text : "";
 }
 
-// The host's IPv4 address: a number as it is, else the C library's resolver, else (on the console) libSceNet's, as the
-// helper's downloads do it (fe_tlshttp.cpp). 0 when none.
+// The host's IPv4 address: a number as it is, else the C library's resolver (on the console it asks libSceNet's:
+// mitrt's netdb). 0 when none.
 uint32_t Resolve(const std::string& host)
 {
 	in_addr a = {};
@@ -88,37 +78,29 @@ uint32_t Resolve(const std::string& host)
 				found = reinterpret_cast<sockaddr_in*>(r->ai_addr)->sin_addr.s_addr;
 	if (res)
 		freeaddrinfo(res);
-#ifdef __PROSPERO__
-	if (!found)
-	{
-		static int pool = -1;
-		if (pool < 0)
-		{
-			sceNetInit();
-			pool = sceNetPoolCreate("publicip-dns", 16 * 1024, 0);
-		}
-		const int r = pool >= 0 ? sceNetResolverCreate("publicip-dns", pool, 0) : -1;
-		uint32_t addr = 0;
-		if (r >= 0 && sceNetResolverStartNtoa(r, host.c_str(), &addr, kTimeoutMs * 1000, 2, 0) == 0)
-			found = addr;
-		if (r >= 0)
-			sceNetResolverDestroy(r);
-	}
-#endif
 	return found;
 }
 
-// GET http://host[:port]/path: the body when the answer is "200", else "" (why says what went wrong).
-std::string Get(const std::string& url, std::string* why)
+enum class Fail
 {
+	None,
+	Name,   // the name didn't resolve: the next service's won't either (no DNS)
+	Other
+};
+
+// GET http://host[:port]/path within kRequestSeconds: the body when the answer is "200", else "" (fail, why).
+std::string Get(const std::string& url, Fail* fail, std::string* why)
+{
+	*fail = Fail::Other;
 	if (url.compare(0, 7, "http://") != 0)
 	{
 		*why = "not an http:// address";
 		return "";
 	}
 	const size_t slash = url.find('/', 7);
-	std::string host = url.substr(7, slash == std::string::npos ? std::string::npos : slash - 7);
+	const std::string authority = url.substr(7, slash == std::string::npos ? std::string::npos : slash - 7);
 	const std::string path = slash == std::string::npos ? "/" : url.substr(slash);
+	std::string host = authority;
 	int port = 80;
 	if (const size_t colon = host.find(':'); colon != std::string::npos)
 	{
@@ -131,6 +113,7 @@ std::string Get(const std::string& url, std::string* why)
 	sa.sin_addr.s_addr = Resolve(host);
 	if (!sa.sin_addr.s_addr)
 	{
+		*fail = Fail::Name;
 		*why = "no address for its name";
 		return "";
 	}
@@ -140,52 +123,82 @@ std::string Get(const std::string& url, std::string* why)
 		*why = "socket: errno " + std::to_string(errno);
 		return "";
 	}
+	// non-blocking all through, each wait a poll for the time left (one limit for the whole request)
 	const int flags = fcntl(s, F_GETFL, 0);
-	fcntl(s, F_SETFL, flags | O_NONBLOCK);
-	int err = connect(s, reinterpret_cast<const sockaddr*>(&sa), sizeof(sa)) == 0 ? 0 : errno;
-	if (err == EINPROGRESS)
+	fcntl(s, F_SETFL, (flags < 0 ? 0 : flags) | O_NONBLOCK);
+	const double deadline = Seconds() + kRequestSeconds;
+	auto wait = [&](short events) {
+		for (;;)
+		{
+			const int left = int((deadline - Seconds()) * 1000);
+			if (left <= 0)
+				return false;
+			pollfd p = {s, events, 0};
+			const int pr = poll(&p, 1, left);
+			if (pr > 0)
+				return true;
+			if (pr == 0 || errno != EINTR)
+				return false;
+		}
+	};
+	auto done = [&](const std::string& reason) {
+		close(s);
+		*why = reason;
+		return std::string();
+	};
+	int err = 0;
+	while (connect(s, reinterpret_cast<const sockaddr*>(&sa), sizeof(sa)) != 0 && (err = errno) == EINTR)
+		err = 0;
+	if (err == EISCONN)
+		err = 0; // (connected while a retry after EINTR was asking)
+	if (err == EINPROGRESS || err == EALREADY)
 	{
-		pollfd p = {s, POLLOUT, 0};
-		const int pr = poll(&p, 1, kTimeoutMs);
+		if (!wait(POLLOUT))
+			return done("connect: no answer in time");
 		socklen_t len = sizeof(err);
-		if (pr == 1)
-			getsockopt(s, SOL_SOCKET, SO_ERROR, &err, &len);
-		else
-			err = pr == 0 ? ETIMEDOUT : errno;
+		if (getsockopt(s, SOL_SOCKET, SO_ERROR, &err, &len) != 0)
+			err = errno;
 	}
 	if (err != 0)
-	{
-		close(s);
-		*why = "connect: errno " + std::to_string(err);
-		return "";
-	}
-	fcntl(s, F_SETFL, flags & ~O_NONBLOCK);
-	timeval tv = {kTimeoutMs / 1000, 0};
-	setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-	setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-	const std::string request = "GET " + path + " HTTP/1.0\r\nHost: " + host + "\r\nUser-Agent: Snes9xPS5/" SNES9X_PS5_VERSION
+		return done("connect: errno " + std::to_string(err));
+	const std::string request = "GET " + path + " HTTP/1.0\r\nHost: " + authority +
 		"\r\nAccept: text/plain\r\nConnection: close\r\n\r\n";
 #ifdef MSG_NOSIGNAL
 	const int send_flags = MSG_NOSIGNAL;
 #else
 	const int send_flags = 0; // (the app ignores SIGPIPE: ProsperoCrash.cpp)
 #endif
-	if (send(s, request.data(), request.size(), send_flags) != ssize_t(request.size()))
+	for (size_t sent = 0; sent < request.size();)
 	{
-		close(s);
-		*why = "send: errno " + std::to_string(errno);
-		return "";
+		const ssize_t n = send(s, request.data() + sent, request.size() - sent, send_flags);
+		if (n > 0)
+			sent += size_t(n);
+		else if (n < 0 && errno == EINTR)
+			continue;
+		else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) && wait(POLLOUT))
+			continue;
+		else
+			return done("send: errno " + std::to_string(n < 0 ? errno : 0));
 	}
 	std::string answer;
 	char buf[1024];
 	for (;;)
 	{
 		const ssize_t n = recv(s, buf, sizeof(buf), 0);
-		if (n <= 0)
+		if (n > 0)
+		{
+			answer.append(buf, size_t(n));
+			if (answer.size() > 8192) // an address is a few bytes: anything this long isn't one
+				break;
+		}
+		else if (n == 0)
 			break;
-		answer.append(buf, size_t(n));
-		if (answer.size() > 8192) // an address is a few bytes: anything this long isn't one
-			break;
+		else if (errno == EINTR)
+			continue;
+		else if ((errno == EAGAIN || errno == EWOULDBLOCK) && wait(POLLIN))
+			continue;
+		else
+			break; // the time is up, or the connection broke: what came is looked at
 	}
 	close(s);
 	const size_t head = answer.find("\r\n\r\n");
@@ -200,6 +213,8 @@ std::string Get(const std::string& url, std::string* why)
 		*why = "status " + answer.substr(sp == std::string::npos ? 0 : sp + 1, 3);
 		return "";
 	}
+	*fail = Fail::None;
+	why->clear();
 	return answer.substr(head + 4);
 }
 
@@ -217,12 +232,14 @@ struct Worker
 		std::string found;
 		for (const std::string& url : Services())
 		{
+			Fail fail = Fail::Other;
 			std::string why;
-			const std::string body = Get(url, &why);
+			const std::string body = Get(url, &fail, &why);
 			found = AddressIn(body);
 			OrbisLog("[netplay] internet address: %s %s%s", url.c_str(),
-				!found.empty() ? "answered" : why.empty() ? "answered something else" : "did not answer: ", why.c_str());
-			if (!found.empty())
+				!found.empty() ? "answered" : fail == Fail::None ? "answered something else" : "did not answer: ",
+				found.empty() && fail != Fail::None ? why.c_str() : "");
+			if (!found.empty() || fail == Fail::Name)
 				break;
 		}
 #ifndef __PROSPERO__
@@ -249,6 +266,7 @@ Worker& W()
 }
 } // namespace
 
+// (the Netplay screen's thread only: one caller, so the join below never meets a second one)
 void Lookup()
 {
 	Worker& w = W();
