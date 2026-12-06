@@ -21,12 +21,12 @@ and since 2.13 what run-ahead needs from the core: MSU-1's files moved back inst
 MSU-1 sample read in a frame run ahead (`msu1.cpp`, `msu1.h`), and where the sample buffers end (`apu/apu.cpp`,
 `apu/apu.h`).
 
-> **Status (2.12):** 2.6 runs on the console: the app opens from its icon, the shelf, the controller, video and sound
+> **Status (2.13):** 2.6 runs on the console: the app opens from its icon, the shelf, the controller, video and sound
 > work, and games play. 2.10 was run on a PS5 before release: the shelf opened from its saved list (3,250 games on
 > a USB drive), the exceptions check passed, the search worked, a game played, and the update check ran. 2.11 was
 > run on a PS5 before release: the payload installed it, the app opened, the exceptions check passed, and the
 > RetroAchievements login went through the helper to the real retroachievements.org (a wrong user name was refused
-> with its message, the right one logged in). It builds with the ps5-payload-dev SDK and passes 637 host tests (634
+> with its message, the right one logged in). It builds with the ps5-payload-dev SDK and passes 668 host tests (665
 > without a PS5 build to check; one, the sound-queue timing, depends on the test machine's load), which run the same
 > code on Linux with the PS5 calls simulated, plus the network-share, search and other unit and loopback tests. If
 > something fails, turn on Settings, Debug logs: the logs in `/data/snes9x/logs/` say where.
@@ -240,10 +240,10 @@ notification of the app to Spanish (Español), Portuguese (Brazil) (Português (
 
 1. **Send `Snes9xPS5.elf`** with PS5 Payload Manager, or from a PC on the same network:
    ```sh
-   nc -q0 PS5_IP 9021 < Snes9xPS5-v2.12.elf
+   nc -q0 PS5_IP 9021 < Snes9xPS5-v2.13.elf
    ```
    It installs the app in `/data/homebrew/PPSA99922/` (`eboot.bin`, `sce_module/libc.prx`, `param.json`, the
-   icon and the backgrounds), shows **"Snes9x PS5 2.12 installed. Open it from the Snes9x PS5 icon on the home
+   icon and the backgrounds), shows **"Snes9x PS5 2.13 installed. Open it from the Snes9x PS5 icon on the home
    screen."** and stays running as the helper.
 2. **Open the Snes9x PS5 icon.** The game shelf appears and the controller works.
 3. **Copy your ROMs** (`.sfc .smc .swc .fig .bs .st .zip .7z .gz`) to `/data/snes9x/roms`, over FTP for example, or
@@ -583,7 +583,7 @@ Without an account nothing changes: the menus are 2.10's, and the app sends noth
   pause menu's Hardcore row says *On (next game)*); turning hardcore on in the pause menu resets it into a hardcore
   session.
 - **Important: hardcore unlocks need RetroAchievements' approval of the emulator.** RetroAchievements' server turns
-  hardcore unlocks from an emulator it doesn't recognise (by its User-Agent, here `Snes9xPS5/2.12 (PlayStation 5)
+  hardcore unlocks from an emulator it doesn't recognise (by its User-Agent, here `Snes9xPS5/2.13 (PlayStation 5)
   Snes9x/1.63 rcheevos/12.5`) into softcore unlocks, and may show a "Warning: Unsupported Emulator" notice at game start.
   Snes9x PS5 has not been submitted to RetroAchievements for that approval. Until it is approved, unlocks are recorded,
   as softcore.
@@ -605,7 +605,7 @@ Without an account nothing changes: the menus are 2.10's, and the app sends noth
   unlocks in memory only: one still waiting when the app closes is lost (the achievement unlocks again the next time its
   conditions are met).
 - **An older helper** (2.10's, still running from your autoload): it doesn't know these requests, and the app says so:
-  "Update the helper: send the Snes9xPS5-v2.12.elf payload." Put the current ELF in your autoload. If you send it while the
+  "Update the helper: send the Snes9xPS5-v2.13.elf payload." Put the current ELF in your autoload. If you send it while the
   app runs, the login is tried again by itself (as above): no need to restart the app.
 
 **Tests:** the whole chain on Linux, the real helper in front of a local stand-in of RetroAchievements'
