@@ -247,9 +247,31 @@ $(PS5_OUT)/rcheevos/%.o: $(RCHEEVOS)/src/%.c $(RCHEEVOS_HDR)
 	@mkdir -p $(dir $@)
 	$(PS5_CC) -O2 -fPIC -march=znver2 $(RCHEEVOS_FLAGS) -w -c -o $@ $<
 
+# 2.13: the SDK's crt (the payloads' start-up code) must know the firmwares the payloads start on: it refuses to start
+# on a version it has no case for (crt/kernel.c, __kernel_init), so a payload built with an older crt doesn't start at
+# all there (the SDK's v0.45 stops at 14.10, v0.50 at 14.22; 14.23, 14.40 and 14.42 are on its master: 14.42 since
+# dfcd88c, 2026-12-23). Its __kernel_init checked before a payload is linked, and each payload's own after
+# (tools/check_sdk_firmware.py); the payloads are linked again when the SDK (its path, build/sdk.stamp) or its crt1.o
+# changes. (NES FCEUmm PS5 1.3's, fceummPS5#3, as Genesis Plus GX PS5 2.5.0 has it.)
+LLVM_OBJDUMP ?= $(firstword $(wildcard $(PS5_PAYLOAD_SDK)/bin/llvm-objdump) $(shell command -v llvm-objdump llvm-objdump-18 2>/dev/null) $(wildcard /usr/lib/llvm-18/bin/llvm-objdump) llvm-objdump)
+SDK_CRT := $(PS5_PAYLOAD_SDK)/target/lib/crt1.o
+SDK_STAMP := build/sdk.stamp
+ifneq ($(shell cat $(SDK_STAMP) 2>/dev/null),$(PS5_PAYLOAD_SDK))
+$(shell mkdir -p build && printf '%s\n' '$(PS5_PAYLOAD_SDK)' >$(SDK_STAMP))
+endif
+# (make clean ps5: clean deletes build/ after the line above wrote the stamp)
+$(SDK_STAMP):
+	@mkdir -p $(dir $@) && printf '%s\n' '$(PS5_PAYLOAD_SDK)' >$@
+SDK_FIRMWARE_OK := $(PS5_OUT)/sdk-firmware.ok
+$(SDK_FIRMWARE_OK): $(SDK_CRT) $(SDK_STAMP) tools/check_sdk_firmware.py
+	@mkdir -p $(dir $@)
+	python3 tools/check_sdk_firmware.py $(LLVM_OBJDUMP) $<
+	@touch $@
+
 # 1. the helper payload (built into the app, which sends it to the ELF loader when no helper answers)
-$(PS5_OUT)/Snes9xPS5-helper.elf: $(PS5_HELPER_OBJ)
-	$(PS5_CXX) -o $@ $^ $(PS5_PAYLOAD_LIBS)
+$(PS5_OUT)/Snes9xPS5-helper.elf: $(PS5_HELPER_OBJ) $(SDK_FIRMWARE_OK) $(SDK_CRT)
+	$(PS5_CXX) -o $@ $(filter-out $(SDK_CRT) $(SDK_FIRMWARE_OK),$^) $(PS5_PAYLOAD_LIBS)
+	python3 tools/check_sdk_firmware.py $(LLVM_OBJDUMP) $@ || { rm -f $@; exit 1; }
 
 $(PS5_OUT)/helper_data.o: coreorbis/orbis-shims/helper_data.cpp coreorbis/orbis-shims/ProsperoJailbreak.h $(PS5_OUT)/Snes9xPS5-helper.elf $(DEFS_STAMP)
 	$(PS5_CXX) -std=c++17 $(PS5_OPT) $(DEFS) $(INCS) $(PORT_WARN) -DHELPER_ELF='"$(abspath $(PS5_OUT)/Snes9xPS5-helper.elf)"' -c -o $@ $<
@@ -267,8 +289,9 @@ APP_DATA_DEFS = -DAPP_EBOOT='"$(abspath $(APP_OUT)/eboot.bin)"' -DAPP_PARAM='"$(
 $(PS5_OUT)/install_data.o: coreorbis/orbis-shims/install_data.cpp coreorbis/orbis-shims/ProsperoInstall.h $(APP_FILES) $(DEFS_STAMP)
 	$(PS5_CXX) -std=c++17 $(PS5_OPT) $(DEFS) $(INCS) $(PORT_WARN) $(APP_DATA_DEFS) -c -o $@ $<
 
-$(PS5_OUT)/Snes9xPS5.elf: $(PS5_INSTALLER_OBJ) $(PS5_OUT)/install_data.o
-	$(PS5_CXX) -o $@ $^ $(PS5_PAYLOAD_LIBS)
+$(PS5_OUT)/Snes9xPS5.elf: $(PS5_INSTALLER_OBJ) $(PS5_OUT)/install_data.o $(SDK_FIRMWARE_OK) $(SDK_CRT)
+	$(PS5_CXX) -o $@ $(filter-out $(SDK_CRT) $(SDK_FIRMWARE_OK),$^) $(PS5_PAYLOAD_LIBS)
+	python3 tools/check_sdk_firmware.py $(LLVM_OBJDUMP) $@ || { rm -f $@; exit 1; }
 	@echo "built $@ ($$(stat -c %s $@) bytes)"
 
 $(PS5_OUT)/Snes9xPS5-stripped.elf: $(PS5_OUT)/Snes9xPS5.elf

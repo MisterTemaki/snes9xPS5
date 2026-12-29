@@ -7,7 +7,8 @@
 //   - 50 Hz (PAL) games: the audio clock paces instead (wait while the ring is more than half full), and
 //     the flips don't wait (each frame still waits, before writing, for the buffer it last flipped).
 //   - In any case, if the ring gets 3/4 full (vsync not blocking for some reason), wait on audio.
-//   - Fast forward (hold R2): no waiting, sound off, 1 frame in 4 drawn.
+//   - Fast forward (2.13: R2 held or R2 as a toggle, when Settings, Fast forward says so; off by default):
+//     no waiting, sound off, 1 frame in 4 drawn.
 //
 // SPDX-License-Identifier: MIT
 
@@ -130,6 +131,11 @@ struct State
 	std::string rom_path;
 	bool multitap = false;
 	bool fast_forward = false;
+	bool ff_on = false;    // 2.13 (snes9xPS5#5): Fast forward "Toggle R2": turned on by R2
+	bool r2_alone = false; // ... R2 is down and no other button has been pressed with it (a chord with R2 doesn't toggle)
+	int conf_overclock = 0; // 2.13: snes9x.conf's Hack::OverclockMode as read (it changes nothing here: modes 1-3 are cycle
+	                        // settings only Snes9x's Windows port applies, 4 adds no lines without a count): kept, and
+	                        // in the netplay identity, while Settings, CPU overclock is Off
 	bool quit = false;
 	uint32_t frame = 0;
 	uint32_t prev_p1 = 0;
@@ -169,6 +175,7 @@ struct NetState
 	bool screenshots = true;      // Settings.SnapshotScreenshots before the session (a state's picture isn't the game)
 	bool cheats = false;          // Cheat.enabled before (the cheats are off during a session)
 	uint32 superfx = 100;         // Settings.SuperFXClockMultiplier before (the host's applies during a session)
+	int overclock = 0, overclock_lines = 0; // 2.13: Settings.OverclockMode and OverclockExtraScanlines before (the host's too)
 	std::string error, error_arg; // why the last session stopped or couldn't start (English, as fe_netplay.h says)
 	uint32_t event = 0;           // the session's last event shown
 	netplay::Phase phase = netplay::Phase::Off;
@@ -678,10 +685,22 @@ void NetRun(const netplay::Pads& pads, bool visible)
 	S9xMainLoop();
 }
 
-// The host's settings that change how the game runs and that a player changes in the menus: "fx=<Super FX clock %>".
+// 2.13: Settings, CPU overclock: pct % of the frame's lines (262, PAL 312) added to every frame for the CPU only (Snes9x's
+// OverclockMode 4: no sound, Super FX or SA-1 in them, no H-IRQ); 0 puts snes9x.conf's Hack::OverclockMode value back
+void SetOverclock(int pct)
+{
+	const int lines = std::max(0, std::min(200, pct)) * (Settings.PAL ? 312 : 262) / 100;
+	if (lines != Settings.OverclockExtraScanlines)
+		OrbisLog("[emu] CPU overclock: %d extra lines a frame", lines);
+	Settings.OverclockMode = lines > 0 ? 4 : g.conf_overclock;
+	Settings.OverclockExtraScanlines = lines;
+}
+
+// The host's settings that change how the game runs and that a player changes in the menus: "fx=<Super FX clock %>",
+// 2.13: " oc=<CPU overclock %>".
 std::string NetSettings()
 {
-	return "fx=" + std::to_string(fe::Config().superfx_clock);
+	return "fx=" + std::to_string(fe::Config().superfx_clock) + " oc=" + std::to_string(fe::Config().cpu_overclock);
 }
 
 bool NetSetup(const netplay::Setup& setup)
@@ -693,6 +712,9 @@ bool NetSetup(const netplay::Setup& setup)
 	if (at != std::string::npos)
 		fx = atoi(setup.settings.c_str() + at + 3);
 	Settings.SuperFXClockMultiplier = uint32(std::max(50, std::min(400, fx)));
+	// 2.13: the host's CPU overclock (none from a host before 2.13: it couldn't run one in the menus)
+	const size_t oc_at = setup.settings.find("oc=");
+	SetOverclock(oc_at == std::string::npos ? 0 : atoi(setup.settings.c_str() + oc_at + 3));
 	return true;
 }
 
@@ -736,8 +758,9 @@ std::string NetIdentity()
 	add("echo_buffer", std::to_string(int(Settings.SeparateEchoBuffer)));
 	add("hdma_timing", std::to_string(Settings.HDMATimingHack));
 	add("game_hacks", std::to_string(int(!Settings.DisableGameSpecificHacks)));
+	// 2.13: snes9x.conf's overclock (the menus' is the host's for everyone: NetSettings)
 	snprintf(text, sizeof(text), "%d/%d/%d/%d", Settings.OneClockCycle, Settings.OneSlowClockCycle,
-		Settings.TwoClockCycles, Settings.OverclockMode);
+		Settings.TwoClockCycles, g.conf_overclock);
 	add("cpu_timing", text);
 	add("gsu_cycles", std::to_string(int(Settings.DisableGSUCycleMode)));
 	add("up_and_down", std::to_string(int(Settings.UpAndDown)));
@@ -769,6 +792,33 @@ bool8 S9xDeinitUpdate(int width, int height)
 		ps5video::Aspect(cfg.aspect), cfg.scanlines, cfg.shader, cfg.smooth);
 	// 2.11: the RetroAchievements notifications over the picture (only inside it: the next frame draws over them)
 	ra::DrawOverlay(r);
+	// the host tests (2.13, HD Mode 7): SNES9X_HOST_SNES_DUMP="dir,first,count" saves the pictures shown first to
+	// first + count - 1 (counted from 0) as Snes9x drew them, RGB565 widened bit for bit, dir/snes<n>.ppm
+	static const char* snes_dump = getenv("SNES9X_HOST_SNES_DUMP");
+	static unsigned shown = 0;
+	if (snes_dump)
+	{
+		char dir[512] = "";
+		unsigned first = 0, count = 0;
+		if (sscanf(snes_dump, "%511[^,],%u,%u", dir, &first, &count) == 3 && shown >= first && shown - first < count)
+		{
+			char path[600];
+			snprintf(path, sizeof(path), "%s/snes%05u.ppm", dir, shown);
+			if (FILE* f = fopen(path, "wb"))
+			{
+				fprintf(f, "P6\n%d %d\n255\n", width, height);
+				for (int y = 0; y < height; y++)
+					for (int x = 0; x < width; x++)
+					{
+						const uint16 c = GFX.Screen[size_t(y) * GFX.RealPPL + x];
+						const uint8_t rgb[3] = {uint8_t((c >> 11) << 3), uint8_t(((c >> 5) & 63) << 2), uint8_t((c & 31) << 3)};
+						fwrite(rgb, 1, 3, f);
+					}
+				fclose(f);
+			}
+		}
+	}
+	shown++;
 	// keep a copy for the pause menu
 	g.last_w = width;
 	g.last_h = height;
@@ -1042,6 +1092,7 @@ bool InitCore(int argc, char** argv)
 	memset(&Settings, 0, sizeof(Settings));
 	// Defaults, then /data/snes9x/snes9x.conf if the user wrote one (Snes9x's own format and keys).
 	S9xLoadConfigFiles(argv, argc);
+	g.conf_overclock = Settings.OverclockMode; // 2.13: Settings, CPU overclock replaces it while on
 
 	// What the port needs whatever the config file says.
 	Settings.SoundPlaybackRate = ps5audio::kRate;
@@ -1153,6 +1204,7 @@ bool LoadGame(const std::string& path)
 	g_rewind = Rewind(); // ... and rewind starts with nothing kept
 	g.frame = 0;
 	g.fast_forward = false;
+	g.ff_on = g.r2_alone = false; // 2.13: a game starts at its own pace
 	g.quit = false;
 	g.prev_p1 = 0;
 	g.wait_release = true;
@@ -1313,6 +1365,9 @@ void ApplySettings()
 	// 2.11 review: no Super FX underclock (a slow motion) while hardcore applies; 2.12: during netplay the host's applies
 	if (!g_net.armed)
 		Settings.SuperFXClockMultiplier = ra::HardcoreActive() && cfg.superfx_clock < 100 ? 100 : cfg.superfx_clock;
+	if (!g_net.armed)
+		SetOverclock(cfg.cpu_overclock); // 2.13 (the host's during netplay: NetSetup)
+	Settings.HDMode7 = cfg.hd_mode7; // 2.13: only the picture (gfx.cpp): each console its own during netplay
 	Settings.Mute = !cfg.audio;
 	S9xSetSoundMute(Settings.Mute);
 	ps5video::InvalidateSnes();
@@ -2127,8 +2182,28 @@ FrameResult RunFrame()
 		}
 	}
 
-	// R2 held: fast forward (2.12: not during netplay: every console runs at the same pace)
-	g.fast_forward = !g_net.armed && (p1.raw_buttons & SCE_PAD_BUTTON_R2) != 0;
+	// R2: fast forward (2.12: not during netplay: every console runs at the same pace). 2.13 (snes9xPS5#5): Settings, Fast
+	// forward: Off (the default), Hold R2 (as before) or Toggle R2: R2 pressed and let go turns it on, the same again
+	// off; not when R2 was part of a shortcut set to a chord with it (R2 + L3, R2 + Triangle) meanwhile
+	const bool r2 = (physical & SCE_PAD_BUTTON_R2) != 0;
+	bool r2_chord = false;
+	for (const int s : {bindings.shortcut_pause, bindings.shortcut_list, bindings.shortcut_cheats, bindings.shortcut_rewind})
+		r2_chord = r2_chord || (fe::shortcuts::Valid(s) && (fe::shortcuts::kChoices[s].buttons & SCE_PAD_BUTTON_R2) &&
+			fe::shortcuts::Held(physical, s));
+	if (cfg.fast_forward != 2 || g_net.armed || g.wait_release)
+	{
+		g.ff_on = g.ff_on && cfg.fast_forward == 2 && !g_net.armed;
+		g.r2_alone = false;
+	}
+	else if (r2)
+		g.r2_alone = ((pressed_physical & SCE_PAD_BUTTON_R2) || g.r2_alone) && !r2_chord;
+	else if (g.r2_alone)
+	{
+		g.r2_alone = false;
+		g.ff_on = !g.ff_on;
+		Osd("%s", fe::T(g.ff_on ? "Fast forward: on" : "Fast forward: off"));
+	}
+	g.fast_forward = !g_net.armed && (cfg.fast_forward == 1 ? r2 : cfg.fast_forward == 2 && g.ff_on);
 
 	// Multitap only when a third controller shows up (2.12: during netplay, as the session has it)
 	const bool want_tap = ps5input::Pad(2).connected || ps5input::Pad(3).connected;
@@ -2268,9 +2343,13 @@ static bool NetStart(bool host, const std::string& address, uint16_t port, int p
 	g_net.screenshots = Settings.SnapshotScreenshots;
 	g_net.cheats = Cheat.enabled;
 	g_net.superfx = Settings.SuperFXClockMultiplier;
+	g_net.overclock = Settings.OverclockMode;
+	g_net.overclock_lines = Settings.OverclockExtraScanlines;
 	auto undo = [] {
 		Settings.SnapshotScreenshots = g_net.screenshots;
 		Settings.SuperFXClockMultiplier = g_net.superfx;
+		Settings.OverclockMode = g_net.overclock;
+		Settings.OverclockExtraScanlines = g_net.overclock_lines;
 		if (g_net.cheats && !Cheat.enabled)
 			S9xCheatsEnable();
 		netplay::State().swap(g_net.offline);
@@ -2393,6 +2472,8 @@ void NetplayStop()
 	netplay::State().swap(g_net.offline);
 	Settings.SnapshotScreenshots = g_net.screenshots;
 	Settings.SuperFXClockMultiplier = g_net.superfx;
+	Settings.OverclockMode = g_net.overclock;
+	Settings.OverclockExtraScanlines = g_net.overclock_lines;
 	ra::OnReset(); // the achievements (paused during the session) start over from the game as it is now
 	if (g_net.cheats && !Cheat.enabled && !ra::HardcoreActive())
 		S9xCheatsEnable();

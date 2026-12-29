@@ -399,6 +399,11 @@ void S9xSelectTileRenderers (int BGMode, bool8 sub, bool8 obj)
 			DB     = Renderers<DrawBackdrop16, Normal2x1>::Functions;
 			DM7BG1 = M7M1 ? Renderers<DrawMode7MosaicBG1, Normal2x1>::Functions : Renderers<DrawMode7BG1, Normal2x1>::Functions;
 			DM7BG2 = M7M2 ? Renderers<DrawMode7MosaicBG2, Normal2x1>::Functions : Renderers<DrawMode7BG2, Normal2x1>::Functions;
+			// Snes9x PS5 2.13: HD Mode 7 (gfx.cpp): the plane at every half pixel, one screen point at a time (mosaic as it is)
+			if (GFX.HDMode7Frame && !M7M1)
+				DM7BG1 = Renderers<DrawMode7HDBG1, Normal1x1>::Functions;
+			if (GFX.HDMode7Frame && !M7M2)
+				DM7BG2 = Renderers<DrawMode7HDBG2, Normal1x1>::Functions;
 			GFX.LinesPerTile = 8;
 		}
 	}

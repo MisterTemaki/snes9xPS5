@@ -27,6 +27,14 @@ struct Settings
 	int run_ahead = 0;
 	// 2.13: rewind (bsnes's): the game's state kept before every frame while on; the Rewind shortcut held goes back
 	bool rewind = false;
+	// 2.13: HD Mode 7: a Mode 7 frame drawn at twice the width and height, the plane sampled at every half pixel (gfx.cpp)
+	bool hd_mode7 = false;
+	// 2.13: CPU overclock (Snes9x's overclock by extra scanlines, upstream be512eab): lines added to every frame for the
+	// CPU only, as a % of the frame's lines: 0 (off), 25, 50, 100 or 200
+	int cpu_overclock = 0;
+	// 2.13 (snes9xPS5#5): Settings, Fast forward with R2: 0 off (the default: a trigger touched by accident sped the game
+	// up), 1 while R2 is held (as before 2.13), 2 R2 turns it on and off
+	int fast_forward = 0;
 	bool covers_download = true; // fetch box art from libretro-thumbnails
 	bool debug_logs = false;     // boot.log and the others in /data/snes9x/logs (OrbisLogSetEnabled); off by default
 	int language = 0;            // fe::Language: 0 English (the default), 1 Spanish, 2 Portuguese (Brazil), 3 French, 4 German

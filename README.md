@@ -14,20 +14,27 @@ own icon and background. The PS5 layer follows the layout of PS5SX2 (the PCSX2 p
 - `ps5/proto/native` builds and signs `eboot.bin`;
 - `ps5/installer` is the installer and helper payload.
 
-Everything outside `ps5/` is the original Snes9x source (up to the official repository's commit 9a7ccd0 of
-2026-12-04), unchanged, apart from this README (the original one is [README-Snes9x.md](README-Snes9x.md)); since 2.9, a
+Everything outside `ps5/` is the original Snes9x source (up to the official repository's commit e466fef5 of
+2026-12-13), unchanged, apart from this README (the original one is [README-Snes9x.md](README-Snes9x.md)); since 2.9, a
 `.7z` case in the ROM loader (`memmap.cpp`, `memmap.h`: the archive is unpacked by the port, `ps5/frontend/fe_7z.cpp`);
-and since 2.13 what run-ahead needs from the core: MSU-1's files moved back instead of opened again on a quick load, no
-MSU-1 sample read in a frame run ahead (`msu1.cpp`, `msu1.h`), and where the sample buffers end (`apu/apu.cpp`,
-`apu/apu.h`).
+since 2.10, the rest of a state's block longer than this build's skipped through a small buffer instead of allocated
+(`snapshot.cpp`); since 2.11, whether a soft patch was applied, for RetroAchievements (`memmap.cpp`, `memmap.h`); and
+since 2.13:
+- what run-ahead needs from the core: MSU-1's files moved back instead of opened again on a quick load, no MSU-1 sample
+  read in a frame run ahead (`msu1.cpp`, `msu1.h`), and where the sample buffers end (`apu/apu.cpp`, `apu/apu.h`);
+- HD Mode 7, our own (`gfx.cpp`, `gfx.h`, `tile.cpp`, `tileimpl.h`, `tileimpl-n1x1.cpp`, `snes9x.h`);
+- four fixes from [libretro's Snes9x](https://github.com/libretro/snes9x) (a header's sizes kept in range in
+  `memmap.cpp`, the Super FX's RPIX flags in `fxinst.cpp`, the SA-1's code in its own RAM in `sa1.cpp`, DSP-4's output
+  buffer in `dsp4.cpp`), and two more bounds checks in the official repository's new .bps checks (`memmap.cpp`).
+  Each change is marked "Snes9x PS5" in the source.
 
 > **Status (2.13):** 2.6 runs on the console: the app opens from its icon, the shelf, the controller, video and sound
 > work, and games play. 2.10 was run on a PS5 before release: the shelf opened from its saved list (3,250 games on
 > a USB drive), the exceptions check passed, the search worked, a game played, and the update check ran. 2.11 was
 > run on a PS5 before release: the payload installed it, the app opened, the exceptions check passed, and the
 > RetroAchievements login went through the helper to the real retroachievements.org (a wrong user name was refused
-> with its message, the right one logged in). It builds with the ps5-payload-dev SDK and passes 672 host tests (669
-> without a PS5 build to check; one, the sound-queue timing, depends on the test machine's load), which run the same
+> with its message, the right one logged in). It builds with the ps5-payload-dev SDK and passes 702 host tests (699
+> without a PS5 build to check; two, the sound-queue and the saved-list timings, depend on the test machine's load), which run the same
 > code on Linux with the PS5 calls simulated, plus the network-share, search and other unit and loopback tests. If
 > something fails, turn on Settings, Debug logs: the logs in `/data/snes9x/logs/` say where.
 
@@ -62,7 +69,21 @@ Every release carries its version in the file name: `Snes9xPS5-v2.13.elf` and `s
 (`make dist`). When updating, replace the old ELF with the new one in your autoload or Payload Manager. In this
 README, "`Snes9xPS5.elf`" always means the current release's ELF.
 
-**2.13:** the best of bsnes and jgenesis, written for Snes9x PS5 (bsnes's code is GPL and isn't copied):
+**2.13:** the best of bsnes and jgenesis, written for Snes9x PS5 (bsnes's code is GPL and isn't copied), and more:
+- **Works on PS5 firmware 1.00 to 14.42** (1.00-1.14, 2.00-2.70, 3.00-3.21, 4.00-4.51, 5.00-5.50, 6.00-6.50,
+  7.00-7.61, 8.00-8.60, 9.00-9.60, 10.00-10.60, 11.00-11.60, 12.00-12.70, 13.00-13.60, 14.00, 14.10, 14.20, 14.22,
+  14.23, 14.40 and 14.42). The payload (installer and helper) is built with the payload SDK's newest start-up code;
+  up to 2.12 it didn't start on 14.20 and later.
+- **Fast forward is off by default** ([#5](https://github.com/MisterTemaki/snes9xPS5/issues/5): a trigger touched by
+  accident sped the game up). Turn it on in Settings, Fast forward: **Hold R2** (as before) or **Toggle R2** (a press
+  turns it on, the next one off). See [Fast forward and CPU overclock](#fast-forward-and-cpu-overclock).
+- **HD Mode 7** (Settings, HD Mode 7: Off or 2x): the Mode 7 games' turning and zooming plane (F-Zero, Super Mario
+  Kart, Pilotwings, the maps of many RPGs) drawn at twice the width and height. Our own, on Snes9x's renderer: each
+  screen pixel is four points of the plane instead of one; the other layers and the sprites are as they were. See
+  [Picture and sound](#picture-and-sound).
+- **CPU overclock** (Settings, CPU overclock: Off, +25%, +50%, +100%, +200%), from the official repository's new
+  overclock (2026-12-07): extra lines in every frame in which only the SNES CPU runs, so a game that slows down because
+  its CPU has too much to do slows down less, with the sound and the other chips at their own speed.
 - **Run-ahead** (Settings, Run-ahead: Off, 1 to 4 frames), as bsnes and RetroArch do it: a game that answers a button
   a frame or two late shows the answer at once. See [Run-ahead and rewind](#run-ahead-and-rewind).
 - **Rewind** (Settings, Rewind; hold **L2 + Triangle** in the game), as bsnes has it: back a frame for every frame
@@ -79,7 +100,14 @@ README, "`Snes9xPS5.elf`" always means the current release's ELF.
   next play command plays it (it stayed closed and silent); a quick load (run-ahead's, netplay's) leaves the same file
   open as a load from a slot. Track 0, picked first after a reset, starts after its file's 8-byte header (the header
   played as sound).
-
+- The Snes9x core up to the official repository's latest changes (2026-12-13): the overclock above and a .bps patch
+  that would read or write outside its buffers is refused (two more such cases than the official check catches: a
+  length that runs on into the patch's checksums, and a copy from before the ROM's start).
+- From [libretro's Snes9x](https://github.com/libretro/snes9x): a ROM header that claims more battery RAM than the
+  512 KB buffer can't make the game write past it (it is held to 512 KB); the Super FX's RPIX instruction sets the
+  sign and zero flags; an SA-1 game running code from its own RAM reads it from the right bank; DSP-4 (Top Gear 3000)
+  can't write past its output buffer. The rest of libretro's 2026 changes (its older, faster chips and renderer from
+  Snes9x 2010, no netplay) are not taken: a PS5 doesn't need the speed.
 **2.12:** **Netplay**: up to four players on up to four PS5 consoles, as RetroArch's netplay does it: one console
 hosts, the others join it by IP address and port, and rollback keeps the game from waiting on the network. It is on
 the pause menu's new **Netplay** screen. It works only between Snes9x PS5 consoles: see [Netplay](#netplay).
@@ -238,7 +266,7 @@ notification of the app to Spanish (Español), Portuguese (Brazil) (Português (
 ## Requirements
 
 - A jailbroken PS5 with **kstuff** (or kstuff-lite) and an **ELF loader** on port 9021: elfldr, etaHEN, or the
-  one PS5 Payload Manager uses.
+  one PS5 Payload Manager uses. Firmware **1.00 to 14.42** (since 2.13; see [Versions](#versions) for the list).
 - **ShadowMountPlus**, so the icon appears on the home screen (the same one PS5SX2 uses).
 - Your own games (SNES ROMs). No games are included.
 
@@ -467,7 +495,7 @@ under the selected game.
 | touchpad + OPTIONS | back to the game list |
 | L2 + Up / Down | save / load the state in the current slot |
 | L2 + Left / Right | change slot (0–9) |
-| hold R2 | fast forward |
+| R2 | fast forward, when Settings, Fast forward is on (off by default since 2.13): hold, or press to turn on and off |
 | hold L2 + Triangle | rewind, when Settings, Rewind is on (2.13) |
 
 The pause menu, cheat manager, game list and rewind combinations above are the defaults: Settings (or the pause menu),
@@ -506,6 +534,23 @@ hardcore mode (RetroAchievements forbids it), during netplay, and for a game who
 a Satellaview game (as run-ahead); what was kept is let go when you turn it off, when a netplay session starts and when
 another game is opened. With RetroAchievements (hardcore off), the frames shown going back don't count, and the
 achievements' progress starts over from where you let go.
+
+## Fast forward and CPU overclock
+
+**Fast forward** (Settings or the pause menu, Fast forward: Off, Hold R2, Toggle R2; `fast_forward=` 0, 1 or 2 in
+`snes9x-ps5.ini`). Off by default since 2.13, so a trigger touched by accident does nothing. **Hold R2**: the game runs
+as fast as it can while R2 is held, without sound, one frame in four shown (as up to 2.12). **Toggle R2**: a press of R2
+turns it on ("Fast forward: on" on the screen) and the next press turns it off; R2 pressed as part of a controller
+shortcut set to a combination with it (R2 + L3, R2 + Triangle) doesn't. It is off during netplay.
+
+**CPU overclock** (Settings or the pause menu, CPU overclock: Off, +25%, +50%, +100%, +200%; `cpu_overclock=`). It adds
+lines to every frame (+100%: 262 more to an NTSC frame's 262, 312 to a PAL one's) in which only the SNES CPU runs: no
+sound, no Super FX or SA-1, no picture. A game that slows down because its CPU has too much to do gets that much more
+time per frame; the music, the other chips and the frame rate stay as they are. It is the official Snes9x's new
+overclock (by scanlines, 2026-12-07), which upsets far fewer games than its older one that made the CPU's cycles shorter
+(that one isn't in Snes9x PS5). A game that counts on its CPU's speed (a busy loop timed against the picture) may run
+wrong with it: turn it off for that game. During netplay
+the host's applies on every console. RetroAchievements allows it.
 
 ## Cheats
 
@@ -576,8 +621,8 @@ Without an account nothing changes: the menus are 2.10's, and the app sends noth
   to PAL either; a game started with `snes9x.conf` forcing PAL (hardcore off) can't switch to hardcore until it is started
   again (the pause menu says so). Pausing many times in a row is limited, as
   RetroAchievements' library asks (pausing over and over would be a slow motion): "you can pause again in N s".
-- Fast forward (R2) and run-ahead stay: RetroAchievements allows them (with run-ahead, RetroAchievements looks only at
-  the frame the game is on, not at the frames run ahead).
+- Fast forward (when it is on in Settings), the CPU overclock and run-ahead stay: RetroAchievements allows them (with
+  run-ahead, RetroAchievements looks only at the frame the game is on, not at the frames run ahead).
   **Rewind is off** in hardcore mode (Settings shows *Off in hardcore mode*). Snes9x PS5 has no slow motion or frame
   advance.
 - **Turning hardcore on during a game resets the game** (RetroAchievements doesn't allow switching in the middle of a
@@ -656,7 +701,7 @@ more than eight frames behind.
   disagree, the host sends its game again ("The consoles disagreed: the game was synchronized again").
 - **States and reset:** only the host loads a state or resets the game, and every console then gets it. Anyone can save
   a state of the session's game, in their own slots.
-- **Turned off:** cheats and fast forward are off, and the host's Super FX clock applies.
+- **Turned off:** cheats and fast forward are off, and the host's Super FX clock and CPU overclock (2.13) apply.
 - **RetroAchievements:** hardcore mode must be off (pause menu, Hardcore mode), and achievements are paused during the
   session.
 - **Battery saves:** the game played is the host's, and the host's battery save is written as usual. A console that
@@ -860,6 +905,15 @@ Use the server's IP address. Inside a user name, password or folder, write `& = 
   1280x720.
 - Aspect ratio: **4:3** (default), **8:7** (square pixels), **integer scale** (4x, 1024x896), **16:9**, or **4:3
   integer height** (2.13: 4x the lines, 1194x896, so every line is 4 pixels tall).
+- **HD Mode 7** (2.13; Settings or the pause menu, HD Mode 7: Off or 2x; `hd_mode7=1`). A frame with Mode 7 lines is
+  drawn at 512x448 instead of 256x224: each screen pixel of the Mode 7 plane is four points of it, half a pixel apart
+  across and down, so a far road or a turned map has finer detail instead of blocks. The first of the four is the pixel
+  Snes9x draws without it; the other layers and the sprites are each pixel four times, as they were. From the frame's
+  first Mode 7 line (the lines above are made 2x2); not with mosaic on the plane (left blocky, as it should be), nor
+  in frames that start in hi-res, pseudo-hires or interlace (nor the frame after an interlaced one). Frames without
+  Mode 7 stay 256x224. It changes only the picture: the game runs the same, so netplay, run-ahead and
+  RetroAchievements don't see it (a state you save keeps the 512x448 picture as its thumbnail). bsnes has an HD Mode 7 too; this one is written for Snes9x's renderer,
+  with none of bsnes's code.
 - A CRT shader on top (CRT Easymode style by default, see below); with the shader Off, optional plain scanlines and
   optional smoothing (bilinear filtering, Smooth picture; off by default, sharp pixels).
 - Sound through `libSceAudioOut` at 48 kHz, on its own thread.
@@ -972,8 +1026,19 @@ addresses. That block points to the exact line of code that failed.
 
 ## Building
 
-Requirements: the [ps5-payload-dev SDK](https://github.com/ps5-payload-dev/sdk) v0.42 or newer, clang/lld 18, and
-g++ with ASan for the tests. zlib 1.3.1 is vendored in `third_party/zlib`.
+Requirements: the [ps5-payload-dev SDK](https://github.com/ps5-payload-dev/sdk) v0.42 or newer with the start-up code
+(`crt1.o`) from its master, commit dfcd88c (2026-12-23) or newer, clang/lld 18, and g++ with ASan for the tests. zlib
+1.3.1 is vendored in `third_party/zlib`.
+
+The payload starts through the SDK's start-up code, which refuses a firmware it has no case for: v0.45 knows up to
+14.10, v0.50 up to 14.22; 14.23, 14.40 and 14.42 are on its master. The build checks `crt1.o` before linking the payload
+and each payload after (`tools/check_sdk_firmware.py`), and stops if one of 14.20 to 14.42 is missing. To build that
+`crt1.o` (what the GitHub workflow does):
+
+```sh
+git clone https://github.com/ps5-payload-dev/sdk && make -C sdk/crt
+sudo install -m 644 sdk/crt/crt1.o $PS5_PAYLOAD_SDK/target/lib/crt1.o
+```
 
 ```sh
 export PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk
@@ -982,7 +1047,7 @@ make ps5 -j$(nproc)              # build/ps5/Snes9xPS5.elf (installer + helper, 
 make send PS5_HOST=192.168.0.10  # sends it to elfldr (port 9021)
 make dist                        # build/dist/Snes9xPS5-v<version>.elf, the release zip, the source zip
 make app                         # only build/app/PPSA99922/, to copy by hand
-make test                        # Linux builds (app, installer, helper) + 637 tests (634 without a PS5 build; ASan/UBSan) and the unit tests
+make test                        # Linux builds (app, installer, helper) + 702 tests (699 without a PS5 build; ASan/UBSan) and the unit tests
 make test-netplay                # netplay alone: up to four consoles over 127.0.0.1, against the pads played offline
 ```
 

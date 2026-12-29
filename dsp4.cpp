@@ -21,19 +21,21 @@
 #define DSP4_CLEAR_OUT() \
 	{ DSP4.out_count = 0; DSP4.out_index = 0; }
 
+// Snes9x PS5 2.13: the writes wrap at the 512-byte output buffer, as its reads already do (DSP4_GetByte). A projection
+// writes six bytes a raster line with no bound of its own, so a long one (a line count from the ROM over 85) ran past
+// the buffer into the rest of DSP4 and on past it; libretro/snes9x fixed the same in its copy (06e199a). Each byte is
+// written as before, little-endian, so whatever fits comes out the same.
+#define DSP4_OUT(i, v) \
+	(DSP4.output[(i) & 0x1FF] = (uint8) (v))
+
 #define DSP4_WRITE_BYTE(d) \
-	{ WRITE_WORD(DSP4.output + DSP4.out_count, (d)); DSP4.out_count++; }
+	{ uint16 w_ = (uint16) (d); DSP4_OUT(DSP4.out_count, w_); DSP4_OUT(DSP4.out_count + 1, w_ >> 8); DSP4.out_count++; }
 
 #define DSP4_WRITE_WORD(d) \
-	{ WRITE_WORD(DSP4.output + DSP4.out_count, (d)); DSP4.out_count += 2; }
+	{ uint16 w_ = (uint16) (d); DSP4_OUT(DSP4.out_count, w_); DSP4_OUT(DSP4.out_count + 1, w_ >> 8); DSP4.out_count += 2; }
 
-#ifndef MSB_FIRST
-#define DSP4_WRITE_16_WORD(d) \
-	{ memcpy(DSP4.output + DSP4.out_count, (d), 32); DSP4.out_count += 32; }
-#else
 #define DSP4_WRITE_16_WORD(d) \
 	{ for (int p = 0; p < 16; p++) DSP4_WRITE_WORD((d)[p]); }
-#endif
 
 // used to wait for dsp i/o
 #define DSP4_WAIT(x) \

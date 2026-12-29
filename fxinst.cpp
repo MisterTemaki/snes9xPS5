@@ -768,6 +768,9 @@ static void fx_rpix_2bit (void)
 	DREG = 0;
 	DREG |= ((uint32) ((a[0] & v) != 0)) << 0;
 	DREG |= ((uint32) ((a[1] & v) != 0)) << 1;
+	// Snes9x PS5 2.13 (from libretro/snes9x 82a9ebb, after ares): RPIX sets S and Z from the colour read, in every depth
+	GSU.vSign = DREG;
+	GSU.vZero = DREG;
 	TESTR14;
 	CLRFLAGS;
 }
@@ -846,6 +849,9 @@ static void fx_rpix_4bit (void)
 	DREG |= ((uint32) ((a[0x01] & v) != 0)) << 1;
 	DREG |= ((uint32) ((a[0x10] & v) != 0)) << 2;
 	DREG |= ((uint32) ((a[0x11] & v) != 0)) << 3;
+	// Snes9x PS5 2.13 (from libretro/snes9x 82a9ebb, after ares): RPIX sets S and Z from the colour read, in every depth
+	GSU.vSign = DREG;
+	GSU.vZero = DREG;
 	TESTR14;
 	CLRFLAGS;
 }
@@ -946,6 +952,8 @@ static void fx_rpix_8bit (void)
 	DREG |= ((uint32) ((a[0x21] & v) != 0)) << 5;
 	DREG |= ((uint32) ((a[0x30] & v) != 0)) << 6;
 	DREG |= ((uint32) ((a[0x31] & v) != 0)) << 7;
+	// Snes9x PS5 2.13 (from libretro/snes9x 82a9ebb, after ares): RPIX sets S as well as Z from the colour read
+	GSU.vSign = DREG;
 	GSU.vZero = DREG;
 	TESTR14;
 	CLRFLAGS;

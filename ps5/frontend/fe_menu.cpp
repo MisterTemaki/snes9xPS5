@@ -164,6 +164,9 @@ enum SettingRow
 	S_SUPERFX,
 	S_RUNAHEAD, // 2.13
 	S_REWIND,   // 2.13
+	S_FASTFORWARD, // 2.13 (snes9xPS5#5)
+	S_HDMODE7,  // 2.13
+	S_OVERCLOCK, // 2.13
 	S_COVERS,
 	S_LANGUAGE,
 	S_DEBUGLOGS,
@@ -292,6 +295,9 @@ std::string SettingLabel(int s)
 		case S_SUPERFX: return T("Super FX clock");
 		case S_RUNAHEAD: return T("Run-ahead");
 		case S_REWIND: return T("Rewind");
+		case S_FASTFORWARD: return T("Fast forward");
+		case S_HDMODE7: return T("HD Mode 7");
+		case S_OVERCLOCK: return T("CPU overclock");
 		case S_COVERS: return T("Download covers");
 		case S_LANGUAGE: return T("Language");
 		case S_DEBUGLOGS: return T("Debug logs");
@@ -333,6 +339,16 @@ std::string SettingValue(int s)
 			if (c.rewind && emu::RewindOffForGame())
 				return T("Off for this game");
 			return c.rewind ? Fmt(T("On (%s)"), T(shortcuts::Label(c.shortcut_rewind))) : std::string(T("Off"));
+		case S_FASTFORWARD:
+		{
+			// 2.13 (snes9xPS5#5): off unless the player turns it on (a trigger touched by accident sped the game up)
+			static const char* const kFastForward[] = {"Off", "Hold R2", "Toggle R2"};
+			if (c.fast_forward > 0 && emu::NetplayActive())
+				return T("Off during netplay"); // every console runs at the same pace
+			return T(kFastForward[std::max(0, std::min(2, c.fast_forward))]);
+		}
+		case S_HDMODE7: return c.hd_mode7 ? "2x" : T("Off");
+		case S_OVERCLOCK: return c.cpu_overclock <= 0 ? std::string(T("Off")) : Fmt("+%d%%", c.cpu_overclock);
 		case S_COVERS: return YesNo(c.covers_download);
 		case S_LANGUAGE: return LanguageName(c.language);
 		case S_DEBUGLOGS: return YesNo(c.debug_logs);
@@ -366,6 +382,17 @@ void ChangeSetting(int s, int dir)
 		case S_COVERS: c.covers_download = !c.covers_download; break;
 		case S_RUNAHEAD: c.run_ahead = (c.run_ahead + dir + 5) % 5; break;
 		case S_REWIND: c.rewind = !c.rewind; break;
+		case S_FASTFORWARD: c.fast_forward = (c.fast_forward + dir + 3) % 3; break;
+		case S_HDMODE7: c.hd_mode7 = !c.hd_mode7; break;
+		case S_OVERCLOCK:
+		{
+			static const int steps[] = {0, 25, 50, 100, 200};
+			int i = 0;
+			while (i < 4 && steps[i] < c.cpu_overclock)
+				i++;
+			c.cpu_overclock = steps[(i + dir + 5) % 5];
+			break;
+		}
 		case S_LANGUAGE:
 		{
 			const int nl = int(Language::Count);
@@ -801,9 +828,9 @@ PauseAction PauseMenu()
 				default:
 				{
 					const int s = id - I_SET0;
-					// 2.12: the Super FX clock is the host's during netplay
+					// 2.12: the Super FX clock is the host's during netplay; 2.13: the CPU overclock too
 					const bool forced = (hardcore && (s == S_TRANSPARENCY || (s == S_SUPERFX && cfg.superfx_clock < 100))) ||
-						(net && s == S_SUPERFX);
+						(net && (s == S_SUPERFX || s == S_OVERCLOCK));
 					row = {SettingLabel(s), SettingValue(s), !forced};
 					break;
 				}
@@ -851,6 +878,11 @@ PauseAction PauseMenu()
 		else if (id == I_SET0 + S_SUPERFX && net && (n.left || n.right || n.ok))
 		{
 			toast = T("Netplay: the host's Super FX clock applies");
+			toast_until = Now() + 2.5;
+		}
+		else if (id == I_SET0 + S_OVERCLOCK && net && (n.left || n.right || n.ok))
+		{
+			toast = T("Netplay: the host's CPU overclock applies");
 			toast_until = Now() + 2.5;
 		}
 		else if (id >= I_SET0 && id < I_SET0 + S_UPDATES && (n.left || n.right || n.ok))

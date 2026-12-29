@@ -35,13 +35,24 @@ jobs:
       - name: Install required build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang-18 lld-18 unzip zlib1g-dev python3
+          sudo apt-get install -y clang-18 lld-18 llvm-18 unzip zlib1g-dev python3
       - name: Install released PS5 payload SDK
         run: |
           curl -fL --retry 3 https://github.com/ps5-payload-dev/sdk/releases/latest/download/ps5-payload-sdk.zip -o /tmp/ps5-payload-sdk.zip
           sudo unzip -q /tmp/ps5-payload-sdk.zip -d /opt
           test -f /opt/ps5-payload-sdk/target/lib/libc++.a
           echo "PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk" >> "$GITHUB_ENV"
+      - name: The SDK's start-up code from its master (firmware 14.23, 14.40 and 14.42)
+        run: |
+          # The payloads start through the SDK's crt, which refuses a firmware it has no case for: the v0.50 release
+          # knows firmware up to 14.22; 14.23, 14.40 and 14.42 are on the SDK's master (ca939c8, 2026-12-27, which
+          # changes only crt/ since v0.50). The build checks it again (ps5/tools/check_sdk_firmware.py).
+          if ! python3 ps5/tools/check_sdk_firmware.py llvm-objdump-18 /opt/ps5-payload-sdk/target/lib/crt1.o; then
+            git clone -q https://github.com/ps5-payload-dev/sdk /tmp/ps5-sdk-src
+            git -C /tmp/ps5-sdk-src checkout -q ca939c8d983adfce23df9d58d803695452424e3b
+            make -C /tmp/ps5-sdk-src/crt LLVM_CONFIG=llvm-config-18
+            sudo install -m 644 /tmp/ps5-sdk-src/crt/crt1.o /opt/ps5-payload-sdk/target/lib/crt1.o
+          fi
       - name: Build console installer and native app
         run: make -C ps5 -j2 ps5 HOST_CXX_NATIVE=clang++-18 LLD=ld.lld-18
       - name: Upload PS5 installer ELF

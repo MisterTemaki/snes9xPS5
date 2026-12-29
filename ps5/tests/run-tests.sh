@@ -1486,7 +1486,7 @@ for L in 1 2 3 4; do
 	pad="0:0;20:$TRIANGLE;22:0"; f=30
 	key $DOWN; key $DOWN
 	key $RIGHT; key $RIGHT; key $RIGHT 10 # Border: Off -> Auto -> Default frame -> Off (as group 35 d)
-	for i in $(seq 1 13); do key $DOWN; done # to Network shares (2.13: past Run-ahead and Rewind too)
+	for i in $(seq 1 16); do key $DOWN; done # to Network shares (2.13: past Run-ahead, Rewind, Fast forward, HD Mode 7 and CPU overclock too)
 	# Network shares (as group 31): Add a share, Cross on Server opens the keyboard, Circle closes it; Up to the
 	# share type, Right (NFS: its rows), Circle asks to discard, Up + Cross discards; Connect again; Circle back
 	key $CROSS 20; key $CROSS 20; key $CROSS 20; key $CIRCLE 20
@@ -1503,7 +1503,7 @@ for L in 1 2 3 4; do
 	pad="$pad;$f:$DOWN;$((f + 2)):0;$((f + 8)):$CROSS;$((f + 10)):0"; f=$((f + 20))
 	for i in $(seq 1 3); do pad="$pad;$f:$DOWN;$((f + 2)):0"; f=$((f + 6)); done
 	pad="$pad;$f:$CROSS;$((f + 2)):0;$((f + 20)):$CIRCLE;$((f + 22)):0"; f=$((f + 30))
-	for i in $(seq 1 19); do pad="$pad;$f:$DOWN;$((f + 2)):0"; f=$((f + 6)); done # to Quit Snes9x (2.13: Run-ahead, Rewind)
+	for i in $(seq 1 22); do pad="$pad;$f:$DOWN;$((f + 2)):0"; f=$((f + 6)); done # to Quit Snes9x (2.13: Run-ahead, Rewind, Fast forward, HD Mode 7, CPU overclock)
 	pad="$pad;$((f + 4)):$CROSS;$((f + 6)):0"
 	rm -f $T/missing.txt
 	rc=$(SNES9X_HOST_I18N_MISSING=$T/missing.txt run "$T" "$pad" "")
@@ -2953,7 +2953,8 @@ NPORT=$((40000 + RANDOM % 9000))
 H=$(newroot t45h); J=$(newroot t45j)
 python3 tests/make_test_rom.py "$H/root/roms/np.sfc" netplay >/dev/null
 cp "$H/root/roms/np.sfc" "$J/root/roms/np.sfc"
-printf 'netplay_port=%d\n' $NPORT >>"$H/root/snes9x-ps5.ini"
+# 2.13: the host with a CPU overclock (+100%), which the other console takes for the session (its own is none)
+printf 'netplay_port=%d\ncpu_overclock=100\n' $NPORT >>"$H/root/snes9x-ps5.ini"
 printf 'netplay_port=%d\nlanguage=2\n' $NPORT >>"$J/root/snes9x-ps5.ini"
 # the host: Netplay, Host a game; B (player 1) held 400-500, tapped at 540 and 580; quits at 1300. The other: types the
 # host's address, Join a game; B (player 2) tapped at 520 and 560, held 600-700, tapped at 720 and 740; in its pause
@@ -2984,6 +2985,7 @@ expect "[ -n \"$paused_at\" ] && [ -n \"$ended_at\" ] && [ ${ended_at:-0} -gt $(
 rb=$(( $(nprb $H/root/logs/boot.log) + $(nprb $J/root/logs/boot.log) ))
 expect "[ \"\$(nprs $H/root/logs/boot.log)\" = 0 ] && [ \"\$(nprs $J/root/logs/boot.log)\" = 0 ] && [ $rb -gt 0 ] && ! grep -q 'the game differs' $H/root/logs/boot.log" "frames were run again ($rb rollback(s) on the two) and the two never disagreed (the state checksums compared about once a second)"
 expect "grep -q 'stopped: The host closed the session' $J/root/logs/boot.log && grep -q 'game is back as it was before the session' $J/root/logs/boot.log" "the host quits: the other console is told, and gets its own game back"
+expect "grep -q '\[emu\] CPU overclock: 262 extra lines a frame' $J/root/logs/boot.log && grep -q '^cpu_overclock=0$' $J/root/snes9x-ps5.ini" "2.13: the other console runs the host's CPU overclock during the session (its own setting stays none)"
 # (as group 27: only texts with words count; "4:3" and the like pass through)
 grep -E '[A-Za-z]{2}' "$J/missing.txt" >"$J/untranslated.txt" 2>/dev/null
 expect "grep -q 'O anfitrião encerrou a sessão.' $J/root/logs/boot.log && [ ! -s $J/untranslated.txt ]" "Portuguese: every text shown is translated, the netplay screen's and messages included ($(tr '\n' '|' <"$J/untranslated.txt" 2>/dev/null))"
@@ -3266,6 +3268,175 @@ rc=$(run "$T" "0:0;60:$L3R3;62:0;72:$UP;74:0;80:$CROSS;82:0" "50" "$T/root/roms/
 expect "[ $rc = 0 ] && grep -q '\[video\] picture 256x224, 4:3 integer height[^>]*-> 363,92 1194x896' $T/root/logs/boot.log" "4:3 integer height: the picture at 363,92, 1194x896"
 expect "$CHECK $T/dump/flip00050.ppm 361 540 0 0 0 >/dev/null && $CHECK $T/dump/flip00050.ppm 365 540 255 0 0 >/dev/null && $CHECK $T/dump/flip00050.ppm 1554 540 255 0 0 >/dev/null && $CHECK $T/dump/flip00050.ppm 1558 540 0 0 0 >/dev/null" "... black left of x 363 and from x 1557, the picture between"
 expect "$CHECK $T/dump/flip00050.ppm 960 90 0 0 0 >/dev/null && $CHECK $T/dump/flip00050.ppm 960 94 255 0 0 >/dev/null && $CHECK $T/dump/flip00050.ppm 960 986 255 0 0 >/dev/null && $CHECK $T/dump/flip00050.ppm 960 989 0 0 0 >/dev/null" "... black above y 92 and from y 988, the picture between"
+
+echo "== 47. the rest of 2.13: HD Mode 7 (each Mode 7 pixel 2 x 2 points of the plane; the 1x picture is every other point; the other layers and games as they were), CPU overclock (extra lines for the CPU only: its time per frame, the sound the same; the host's during netplay: group 45), Fast forward off by default (snes9xPS5#5: Hold R2 or Toggle R2 in Settings), upstream's bps checks and two more, a header's bogus battery RAM size, the rows"
+# pictures as Snes9x drew them (SNES9X_HOST_SNES_DUMP), point by point: the HD picture's point (2x, 2y) against the 1x
+# picture's pixel (x, y); "detail": the other three points of a pixel not all the same as the first
+hdcmp() { python3 - "$@" <<'PY'
+import sys
+def load(p):
+    d = open(p, 'rb').read(); parts = d.split(b'\n', 3); w, h = map(int, parts[1].split()); return w, h, parts[3]
+w1, h1, a = load(sys.argv[1]); w2, h2, b = load(sys.argv[2])
+if (w2, h2) != (2 * w1, 2 * h1):
+    print('size %dx%d %dx%d' % (w1, h1, w2, h2)); sys.exit(0)
+bad = 0; detail = {}
+for y in range(h1):
+    for x in range(w1):
+        p = a[(y * w1 + x) * 3:(y * w1 + x) * 3 + 3]
+        q = [b[((2 * y + j) * w2 + 2 * x + i) * 3:((2 * y + j) * w2 + 2 * x + i) * 3 + 3] for j in (0, 1) for i in (0, 1)]
+        bad += q[0] != p
+        if any(k != q[0] for k in q[1:]):
+            detail[y] = detail.get(y, 0) + 1
+ys = sorted(detail)
+print('ok %d %d %s %s %d' % (bad, sum(detail.values()), ys[0] if ys else -1, ys[-1] if ys else -1, len(ys)))
+PY
+}
+# a. a game all in Mode 7 (turned and seen smaller: neighbouring pixels skip texels), HD Mode 7 off and on
+for hd in 0 1; do
+	T=$(newroot t47a$hd)
+	python3 tests/make_test_rom.py "$T/root/roms/m7.sfc" mode7 >/dev/null
+	printf 'hd_mode7=%d\n' $hd >>"$T/root/snes9x-ps5.ini"
+	mkdir -p "$T/snes"
+	rc=$(SNES9X_HOST_SNES_DUMP=$T/snes,300,2 run "$T" "0:0;$(QUITAT 330)" "310" "$T/root/roms/m7.sfc")
+	expect "[ $rc = 0 ] && [ -f $T/snes/snes00300.ppm ] && ! grep -q 'runtime error\|AddressSanitizer' $T/out.txt" "Mode 7, hd_mode7=$hd: runs, no sanitizer reports"
+done
+A0=$WORK/t47a0; A1=$WORK/t47a1
+r=$(hdcmp $A0/snes/snes00300.ppm $A1/snes/snes00300.ppm)
+expect "[ \"\$(head -c 15 $A0/snes/snes00300.ppm | sed -n 2p)\" = '256 224' ] && [ \"\$(head -c 15 $A1/snes/snes00300.ppm | sed -n 2p)\" = '512 448' ]" "HD Mode 7: the picture is 512 x 448 (256 x 224 without)"
+expect "[ \"\$(echo $r | cut -d' ' -f1,2)\" = 'ok 0' ] && [ \$(echo $r | cut -d' ' -f3) -gt 20000 ] && [ \"\$(echo $r | cut -d' ' -f4,5,6)\" = '0 223 224' ]" "... every 1x pixel is its first point, and the other points show more of the plane ($r)"
+# the picture's left and right edges on the screen's middle row
+pic_edges() { python3 -c "
+import sys
+d = open(sys.argv[1], 'rb').read().split(b'\n', 3); w = int(d[1].split()[0]); p = d[3]
+xs = [x for x in range(w) if p[(540 * w + x) * 3:(540 * w + x) * 3 + 3] != b'\0\0\0']
+print(xs[0], xs[-1])" "$1" 2>/dev/null; }
+expect "[ -n \"\$(pic_edges $A0/dump/flip00310.ppm)\" ] && [ \"\$(pic_edges $A0/dump/flip00310.ppm)\" = \"\$(pic_edges $A1/dump/flip00310.ppm)\" ]" "... on the screen where the 1x picture is ($(pic_edges $A1/dump/flip00310.ppm))"
+# b. Mode 7 from line 40 to 139 only (HDMA): the frame starts in Mode 1, goes HD at line 40 (the lines above made 2 x 2)
+for hd in 0 1; do
+	T=$(newroot t47b$hd)
+	python3 tests/make_test_rom.py "$T/root/roms/m7.sfc" mode7split >/dev/null
+	printf 'hd_mode7=%d\n' $hd >>"$T/root/snes9x-ps5.ini"
+	mkdir -p "$T/snes"
+	rc=$(SNES9X_HOST_SNES_DUMP=$T/snes,300,1 run "$T" "0:0;$(QUITAT 330)" "" "$T/root/roms/m7.sfc")
+	expect "[ $rc = 0 ] && ! grep -q 'runtime error\|AddressSanitizer' $T/out.txt" "Mode 7 for lines 40-139, hd_mode7=$hd: runs, no sanitizer reports"
+done
+r=$(hdcmp $WORK/t47b0/snes/snes00300.ppm $WORK/t47b1/snes/snes00300.ppm)
+expect "[ \"\$(echo $r | cut -d' ' -f1,2)\" = 'ok 0' ] && [ \"\$(echo $r | cut -d' ' -f4,5,6)\" = '40 139 100' ]" "HD Mode 7 from the first Mode 7 line: the 1x picture's pixels everywhere, more of the plane on lines 40-139 only ($r)"
+# c. a game without Mode 7: the same picture, the same size, with HD Mode 7 on
+for hd in 0 1; do
+	T=$(newroot t47c$hd)
+	python3 tests/make_test_rom.py "$T/root/roms/lag.sfc" lag >/dev/null
+	printf 'hd_mode7=%d\n' $hd >>"$T/root/snes9x-ps5.ini"
+	mkdir -p "$T/snes"
+	rc=$(SNES9X_HOST_SNES_DUMP=$T/snes,150,1 run "$T" "0:0;100:$CROSS;140:0;$(QUITAT 200)" "150" "$T/root/roms/lag.sfc")
+done
+expect "cmp -s $WORK/t47c0/snes/snes00150.ppm $WORK/t47c1/snes/snes00150.ppm && samepic $WORK/t47c0/dump/flip00150.ppm $WORK/t47c1/dump/flip00150.ppm" "HD Mode 7 on, a game without Mode 7: the same 256 x 224 picture"
+# c2. HD Mode 7 while the frame changes under it (pseudo-hires, interlace, mosaic, Mode 5 interlaced, back to Mode 7),
+#     with run-ahead (a state loaded every frame) and a quick save and load: no sanitizer reports either way
+for hd in 0 1; do
+	T=$(newroot t47m$hd)
+	python3 tests/make_test_rom.py "$T/root/roms/m7.sfc" mode7mixed >/dev/null
+	printf 'hd_mode7=%d\nrun_ahead=1\n' $hd >>"$T/root/snes9x-ps5.ini"
+	mkdir -p "$T/snes"
+	rc=$(SNES9X_HOST_SNES_DUMP=$T/snes,300,1 run "$T" "0:0;150:$(printf %x $((0x$L2 | 0x$UP)));152:0;170:$(printf %x $((0x$L2 | 0x$DOWN)));172:0;$(QUITAT 330)" "" "$T/root/roms/m7.sfc")
+	expect "[ $rc = 0 ] && [ -f $T/root/states/m7.000 ] && grep -q '\[osd\] State loaded from slot 0' $T/root/logs/boot.log && [ -f $T/snes/snes00300.ppm ] && ! grep -q 'runtime error\|AddressSanitizer' $T/out.txt" "Mode 7 with pseudo-hires, interlace, mosaic and Mode 5 under it, hd_mode7=$hd, run-ahead, a quick save and load: no sanitizer reports"
+done
+expect "[ \"\$(head -c 15 $WORK/t47m1/snes/snes00300.ppm | sed -n 2p)\" = '512 448' ]" "... a 512 x 448 picture with HD Mode 7"
+# d. CPU overclock: the counting ROM's loop count per frame (kept in its battery RAM) with +25%, +100% and +200% of the
+#    frame's 262 lines added, against none
+ocount() { python3 -c "import sys; d=open(sys.argv[1],'rb').read(); print(int.from_bytes(d[:2],'little'))" "$1" 2>/dev/null; }
+for oc in 0 25 100 200; do
+	T=$(newroot t47d$oc)
+	python3 tests/make_test_rom.py "$T/root/roms/count.sfc" count >/dev/null
+	printf 'cpu_overclock=%d\n' $oc >>"$T/root/snes9x-ps5.ini"
+	rc=$(run "$T" "0:0;$(QUITAT 200)" "" "$T/root/roms/count.sfc")
+	expect "[ $rc = 0 ] && [ -s $T/root/saves/count.srm ] && ! grep -q 'runtime error\|AddressSanitizer' $T/out.txt" "cpu_overclock=$oc: runs, its count in the battery save"
+done
+c0=$(ocount $WORK/t47d0/root/saves/count.srm); c25=$(ocount $WORK/t47d25/root/saves/count.srm)
+c100=$(ocount $WORK/t47d100/root/saves/count.srm); c200=$(ocount $WORK/t47d200/root/saves/count.srm)
+ratio() { python3 -c "import sys; r=int(sys.argv[2])/max(1,int(sys.argv[1])); sys.exit(0 if abs(r-float(sys.argv[3]))<0.02*float(sys.argv[3]) else 1)" "$@"; }
+expect "ratio ${c0:-0} ${c25:-0} 1.248 && ratio ${c0:-0} ${c100:-0} 2 && ratio ${c0:-0} ${c200:-0} 3" "the CPU's time per frame: x1.25 with +25%, x2 with +100%, x3 with +200% (counts $c0, $c25, $c100, $c200)"
+expect "grep -q '\[emu\] CPU overclock: 262 extra lines a frame' $WORK/t47d100/root/logs/boot.log && ! grep -q 'CPU overclock' $WORK/t47d0/root/logs/boot.log" "... logged when it applies (+100%: 262 lines); nothing without it"
+# e. the sound: an MSU-1 game mixes the same samples with +100% as without (no sound in the extra lines)
+for oc in 0 100; do
+	T=$(newroot t47e$oc)
+	mkdir -p "$T/root/roms/Sub"
+	python3 tests/make_test_rom.py "$T/root/roms/Sub/Msu Test.sfc" msu >/dev/null
+	: >"$T/root/roms/Sub/Msu Test.msu"
+	msu_pcm "$T/root/roms/Sub/Msu Test-1.pcm"
+	printf 'cpu_overclock=%d\n' $oc >>"$T/root/snes9x-ps5.ini"
+	SNES9X_HOST_MIX_DUMP=$T/mix.raw run "$T" "0:0;$(QUITAT 300)" "" "$T/root/roms/Sub/Msu Test.sfc" >/dev/null
+done
+expect "[ -s $WORK/t47e0/mix.raw ] && cmp -s $WORK/t47e0/mix.raw $WORK/t47e100/mix.raw" "CPU overclock: an MSU-1 game's sound is the same sample for sample with +100% ($(stat -c %s $WORK/t47e0/mix.raw 2>/dev/null) bytes)"
+# f. Fast forward (snes9xPS5#5): off by default: R2 held from flip 100 to 140 changes nothing (the lag ROM counts its
+#    frames in the picture); Hold R2: the game runs ahead while it is held; Toggle R2: a tap turns it on, another off
+R2=200; TRI=1000
+FFPAD="0:0;100:$R2;140:0;$(QUITAT 200)"
+for ff in base 0 1; do
+	T=$(newroot t47f$ff)
+	python3 tests/make_test_rom.py "$T/root/roms/lag.sfc" lag >/dev/null
+	[ $ff != base ] && printf 'fast_forward=%d\n' $ff >>"$T/root/snes9x-ps5.ini"
+	rc=$(run "$T" "$([ $ff = base ] && echo "0:0;$(QUITAT 200)" || echo "$FFPAD")" "150" "$T/root/roms/lag.sfc")
+done
+expect "samepic $WORK/t47fbase/dump/flip00150.ppm $WORK/t47f0/dump/flip00150.ppm && grep -q '^fast_forward=0$' $WORK/t47f0/root/snes9x-ps5.ini" "Fast forward off: R2 held doesn't speed the game up (the picture at flip 150 is the one without R2)"
+expect "! samepic $WORK/t47fbase/dump/flip00150.ppm $WORK/t47f1/dump/flip00150.ppm" "Hold R2: R2 held does (the picture at 150 is a later frame)"
+T=$(newroot t47nodefault)
+python3 tests/make_test_rom.py "$T/root/roms/lag.sfc" lag >/dev/null
+rc=$(run "$T" "$FFPAD" "150" "$T/root/roms/lag.sfc")
+expect "[ $rc = 0 ] && samepic $WORK/t47fbase/dump/flip00150.ppm $T/dump/flip00150.ppm && grep -q '^fast_forward=0$' $T/root/snes9x-ps5.ini" "no fast_forward line in the settings (an update from 2.12): off"
+T=$(newroot t47t)
+python3 tests/make_test_rom.py "$T/root/roms/lag.sfc" lag >/dev/null
+printf 'fast_forward=2\n' >>"$T/root/snes9x-ps5.ini"
+rc=$(run "$T" "0:0;100:$R2;103:0;130:$R2;133:0;$(QUITAT 200)" "150" "$T/root/roms/lag.sfc")
+expect "[ $rc = 0 ] && grep -q '\[osd\] Fast forward: on' $T/root/logs/boot.log && grep -q '\[osd\] Fast forward: off' $T/root/logs/boot.log && ! samepic $WORK/t47fbase/dump/flip00150.ppm $T/dump/flip00150.ppm" "Toggle R2: a tap turns it on (the game runs ahead), another off; both said on the screen"
+# ... R2 in a shortcut's chord doesn't: Rewind set to R2 + Triangle (shortcut_rewind=6), held from 100 to 110
+T=$(newroot t47tc)
+python3 tests/make_test_rom.py "$T/root/roms/lag.sfc" lag >/dev/null
+printf 'fast_forward=2\nrewind=1\nshortcut_rewind=6\n' >>"$T/root/snes9x-ps5.ini"
+rc=$(run "$T" "0:0;100:$(printf %x $((0x$R2 | 0x$TRI)));110:0;$(QUITAT 200)" "" "$T/root/roms/lag.sfc")
+expect "[ $rc = 0 ] && ! grep -q 'Fast forward: on' $T/root/logs/boot.log" "Toggle R2: R2 + Triangle held as the Rewind shortcut doesn't turn it on"
+# g. the rows: Settings (Triangle), Down 11 to Fast forward (after Rewind), Right twice: Toggle R2; Down, Right: HD Mode 7
+#    on; Down, Left: CPU overclock from Off round to +200%; all saved
+T=$(newroot t47g)
+python3 tests/make_test_rom.py "$T/root/roms/lag.sfc" lag >/dev/null
+PAD=$(net_pad <<STEPS
+frame 40
+press TRIANGLE
+press DOWN 11
+press RIGHT 2
+press DOWN
+press RIGHT
+press DOWN
+press LEFT
+press CIRCLE
+wait 8
+press OPTIONS
+wait 8
+press CROSS
+STEPS
+)
+rc=$(run "$T" "$PAD" "")
+expect "[ $rc = 0 ] && grep -q '^fast_forward=2$' $T/root/snes9x-ps5.ini && grep -q '^hd_mode7=1$' $T/root/snes9x-ps5.ini && grep -q '^cpu_overclock=200$' $T/root/snes9x-ps5.ini" "Settings: Fast forward Toggle R2, HD Mode 7 on, CPU overclock +200% (Left from Off), saved"
+# h. upstream's bps checks (e466fef5) and the two holes left in them: a patch whose last length runs on into its CRCs
+#    (a TargetRead that would read past the patch) and one whose SourceCopy offset goes below 0 (4 GB past the ROM) are
+#    refused, the game runs unpatched; a good patch still applies
+for k in good targetread sourcecopy; do
+	T=$(newroot t47h$k)
+	python3 tests/make_test_rom.py "$T/root/roms/p.sfc" ntsc >/dev/null
+	python3 tests/make_bad_bps.py "$T/root/roms/p.sfc" "$T/root/roms/p.bps" $k >/dev/null
+	rc=$(run "$T" "0:0;$(QUITAT 100)" "90" "$T/root/roms/p.sfc")
+	if [ $k = good ]; then
+		expect "[ $rc = 0 ] && grep -q 'Using BPS patch .*p.bps!' $T/out.txt" "a good .bps: applied"
+	else
+		expect "[ $rc = 0 ] && grep -q 'Using BPS patch .*p.bps failed!' $T/out.txt && $CHECK $T/dump/flip00090.ppm 960 540 255 0 0 >/dev/null && ! grep -q 'runtime error\|AddressSanitizer' $T/out.txt" "a .bps with a bad $k: refused, the game runs, no sanitizer reports"
+	fi
+done
+# i. a header saying 2^15 KiB of battery RAM (byte \$0F): kept to the 512 KiB buffer (the mask), the write to \$77:7FFF lands
+#    in it; the save is the LoROM range's 448 KiB
+T=$(newroot t47i)
+python3 tests/make_test_rom.py "$T/root/roms/big.sfc" bigsram >/dev/null
+rc=$(run "$T" "0:0;$(QUITAT 100)" "" "$T/root/roms/big.sfc")
+expect "[ $rc = 0 ] && ! grep -q 'runtime error\|AddressSanitizer' $T/out.txt && [ \"\$(stat -c %s $T/root/saves/big.srm)\" = 458752 ] && [ \"\$(python3 -c \"print(open('$T/root/saves/big.srm','rb').read()[0x3FFFF])\")\" = 66 ]" "a bogus battery RAM size in the header: no write past the buffer, the byte where the mask puts it, a 448 KiB save"
 
 echo
 echo "passed $PASS, failed $FAIL  (work dir $WORK)"

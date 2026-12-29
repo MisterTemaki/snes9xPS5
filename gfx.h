@@ -34,6 +34,8 @@ struct SGFX
 	uint32	StartY;
 	uint32	EndY;
 	bool8	ClipColors;
+	bool8	HDMode7Frame;		// Snes9x PS5 2.13: this frame is drawn as HD Mode 7 (S9xGraphicsScreenResize, S9xUpdateScreen)
+	uint8	HDMode7Row;			// ... and the row being drawn of each line: 0 the line, 1 the half line under it
 	uint8	OBJWidths[128];
 	uint8	OBJVisibleTiles[128];
 

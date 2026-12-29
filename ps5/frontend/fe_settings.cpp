@@ -87,6 +87,20 @@ void Settings::Load()
 			run_ahead = Clamp(atoi(val), 0, 4);
 		else if (key == "rewind")
 			rewind = atoi(val) != 0;
+		else if (key == "hd_mode7")
+			hd_mode7 = atoi(val) != 0;
+		else if (key == "cpu_overclock")
+		{
+			// one of the row's steps: the nearest one at or above (a value typed by hand)
+			static const int steps[] = {0, 25, 50, 100, 200};
+			const int v = Clamp(atoi(val), 0, 200);
+			int i = 0;
+			while (i < 4 && steps[i] < v)
+				i++;
+			cpu_overclock = steps[i];
+		}
+		else if (key == "fast_forward")
+			fast_forward = Clamp(atoi(val), 0, 2);
 		else if (key == "covers_download")
 			covers_download = atoi(val) != 0;
 		else if (key == "debug_logs")
@@ -150,6 +164,9 @@ void Settings::Save() const
 	fprintf(f, "superfx_clock=%d\n", superfx_clock);
 	fprintf(f, "run_ahead=%d\n", run_ahead);
 	fprintf(f, "rewind=%d\n", rewind ? 1 : 0);
+	fprintf(f, "hd_mode7=%d\n", hd_mode7 ? 1 : 0);
+	fprintf(f, "cpu_overclock=%d\n", cpu_overclock);
+	fprintf(f, "fast_forward=%d\n", fast_forward);
 	fprintf(f, "covers_download=%d\n", covers_download ? 1 : 0);
 	fprintf(f, "debug_logs=%d\n", debug_logs ? 1 : 0);
 	fprintf(f, "language=%d\n", language);

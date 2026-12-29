@@ -318,6 +318,10 @@ struct SSettings
 	int	MaxSpriteTilesPerLine;
     bool8   DisableGSUCycleMode;
 
+	// Snes9x PS5 2.13: HD Mode 7 (gfx.cpp, tileimpl.h): a frame with Mode 7 drawn at twice the width and height, the
+	// Mode 7 plane sampled at every half pixel; the other layers as they are, each pixel 2 x 2
+	bool8	HDMode7;
+
 };
 
 struct SSNESGameFixes

@@ -1160,7 +1160,10 @@ int CMemory::ScoreLoROM (bool8 skip_header, int32 romoff)
 	if (CalculatedSize <= 1024 * 1024 * 16)
 		score += 2;
 
-	if ((1 << (buf[0xd7] - 7)) > 48)
+	// Snes9x PS5 2.13 (from libretro/snes9x 2586ad6, f3e1edb): the size byte as a range, not a shift (a byte under 7
+	// shifted by a negative count, undefined: on x86 the count was masked, which cost the point for most such bytes but
+	// not for 6 or 39-44). Under 7 now always loses it; 13 and up as before (more than 48 Mbit).
+	if (buf[0xd7] < 7 || buf[0xd7] > 12)
 		score -= 1;
 
 	if (!allASCII(&buf[0xb0], 6))
@@ -2416,10 +2419,21 @@ void CMemory::InitROM (void)
 	}
 
 	// SRAM size
+	// Snes9x PS5 2.13 (from libretro/snes9x f3e1edb): the size is a header byte, so a bad dump or a hacked header can
+	// say anything up to 255. From 10 up the mask outgrows the 512 KB SRAM buffer (every masked SRAM access would read
+	// and write past it), and past 28 the shift itself is undefined: 9 is the largest the buffer holds.
+	if (SRAMSize > 9)
+		SRAMSize = 9;
 	SRAMMask = SRAMSize ? ((1 << (SRAMSize + 3)) * 128) - 1 : 0;
+	if (SRAMMask >= SRAM_SIZE)
+		SRAMMask = SRAM_SIZE - 1;
 
 	// checksum
-	if (!isChecksumOK || ((uint32) CalculatedSize > (uint32) (((1 << (ROMSize - 7)) * 128) * 1024)))
+	// (Snes9x PS5 2.13, after libretro/snes9x f3e1edb: a size byte under 7 shifts by a negative count and one over 20
+	// overflows the int, both undefined; such a byte counts as a header that disagrees with the image. libretro stops at
+	// 12, which would also colour the 8 MB ExHiROM games' 13; this only colours the ROM's message.)
+	if (!isChecksumOK || ROMSize < 7 || ROMSize > 20 ||
+		((uint32) CalculatedSize > (uint32) (((1 << (ROMSize - 7)) * 128) * 1024)))
 	{
 		Settings.DisplayColor = BUILD_PIXEL(31, 31, 0);
 		SET_UI_COLOR(255, 255, 0);
@@ -3794,7 +3808,9 @@ static bool8 ReadBPSPatch (Stream *r, long, int32 &rom_size)
 				break;
 			case TargetRead:
                 // do not read outside of bps data
-                if (length > size - 12 - addr) {
+                // (Snes9x PS5 2.13: a length whose bytes ran on into the CRCs leaves addr past size - 12, where
+                // size - 12 - addr wraps round: refused first)
+                if (addr > size - 12 || length > size - 12 - addr) {
                     return false;
                 }
 				while(length--) patched_rom[outputOffset++] = data[addr++];
@@ -3809,7 +3825,9 @@ static bool8 ReadBPSPatch (Stream *r, long, int32 &rom_size)
 				if(mode == SourceCopy) {
 					sourceRelativeOffset += offset;
                     // do not read outside Memory.ROM
-                    if (length > (uint32)rom_size - sourceRelativeOffset) {
+                    // (Snes9x PS5 2.13: an offset that took sourceRelativeOffset below 0 or past the ROM makes the
+                    // subtraction wrap round: refused first)
+                    if (sourceRelativeOffset > (uint32)rom_size || length > (uint32)rom_size - sourceRelativeOffset) {
                         return false;
                     }
 					while(length--) patched_rom[outputOffset++] = Memory.ROM[sourceRelativeOffset++];

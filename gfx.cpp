@@ -34,6 +34,7 @@ static void DrawBackgroundMosaic (int, uint8, uint8);
 static void DrawBackgroundOffset (int, uint8, uint8, int);
 static void DrawBackgroundOffsetMosaic (int, uint8, uint8, int);
 static inline void DrawBackgroundMode7 (int, void (*DrawMath) (uint32, uint32, int), void (*DrawNomath) (uint32, uint32, int), int);
+static void HDMode7Begin (uint32);
 static inline void DrawBackdrop (void);
 static inline void RenderScreen (bool8);
 static uint16 get_crosshair_color (uint8);
@@ -141,6 +142,69 @@ void S9xGraphicsScreenResize (void)
 		IPPU.DoubleHeightPixels = FALSE;
 		IPPU.RenderedScreenHeight = PPU.ScreenHeight;
 	}
+
+	// Snes9x PS5 2.13: HD Mode 7 from the frame's first line when it starts in Mode 7 (else from the first Mode 7 line:
+	// S9xUpdateScreen). Not with hi-res or interlace (nor the frame after one), which have the double width or height for
+	// their own pixels.
+	GFX.HDMode7Frame = FALSE;
+	GFX.HDMode7Row = 0;
+	if (Settings.HDMode7 && PPU.BGMode == 7 && !IPPU.Interlace && !GFX.DoInterlace && !IPPU.DoubleWidthPixels)
+		HDMode7Begin(0);
+}
+
+// Snes9x PS5 2.13: the rest of this frame as HD Mode 7: 512 pixels wide and twice the lines (each line drawn into the
+// even row, its half line under it into the odd row: S9xUpdateScreen); the lines drawn before (0 to lines - 1) are made
+// 2 x 2 pixels each, from the bottom up (a line's rows are below the lines still to be moved).
+static void HDMode7Begin (uint32 lines)
+{
+	for (int32 y = (int32) lines - 1; y >= 0; y--)
+	{
+		uint16	*src = GFX.Screen + y * GFX.RealPPL;
+		uint16	*dst = GFX.Screen + 2 * y * GFX.RealPPL;
+
+		if (IPPU.DoubleWidthPixels)
+			memmove(dst, src, 512 * sizeof(uint16));
+		else
+			for (int x = 255; x >= 0; x--) // right to left: row 0 is widened where it is
+				dst[2 * x] = dst[2 * x + 1] = src[x];
+
+		memcpy(dst + GFX.RealPPL, dst, 512 * sizeof(uint16));
+	}
+
+	IPPU.DoubleWidthPixels = TRUE;
+	IPPU.RenderedScreenWidth = SNES_WIDTH << 1;
+	IPPU.DoubleHeightPixels = TRUE;
+	IPPU.RenderedScreenHeight = PPU.ScreenHeight << 1;
+	GFX.PPL = GFX.RealPPL << 1;
+	GFX.HDMode7Frame = TRUE;
+}
+
+// Snes9x PS5 2.13: HD Mode 7: GFX.StartY to GFX.EndY again, into the odd rows of the screen, the subscreen and their
+// depth buffers (the even rows hold the lines as Snes9x draws them), with the Mode 7 plane half a line further down
+// (tileimpl.h, DrawTileNormalHD). Nothing but those rows is changed: the same layers, windows and colour math.
+static void RenderScreens (void);
+
+static void HDMode7HalfLines (void)
+{
+	if (PPU.BGMode != 7)
+	{
+		// nothing in these lines depends on the half line: the rows as they are
+		for (uint32 y = GFX.StartY; y <= GFX.EndY; y++)
+			memcpy(GFX.Screen + y * GFX.PPL + GFX.RealPPL, GFX.Screen + y * GFX.PPL, IPPU.RenderedScreenWidth * sizeof(uint16));
+		return;
+	}
+
+	GFX.Screen += GFX.RealPPL;
+	GFX.SubScreen += GFX.RealPPL;
+	GFX.ZBuffer += GFX.RealPPL;
+	GFX.SubZBuffer += GFX.RealPPL;
+	GFX.HDMode7Row = 1;
+	RenderScreens();
+	GFX.HDMode7Row = 0;
+	GFX.Screen -= GFX.RealPPL;
+	GFX.SubScreen -= GFX.RealPPL;
+	GFX.ZBuffer -= GFX.RealPPL;
+	GFX.SubZBuffer -= GFX.RealPPL;
 }
 
 void S9xBuildDirectColourMaps (void)
@@ -477,6 +541,11 @@ void S9xUpdateScreen (void)
 			IPPU.RenderedScreenWidth = 512;
 		}
 
+		// Snes9x PS5 2.13: HD Mode 7 from this frame's first Mode 7 line (the lines above made 2 x 2)
+		if (Settings.HDMode7 && !GFX.HDMode7Frame && PPU.BGMode == 7 && !IPPU.Interlace && !GFX.DoInterlace &&
+			!IPPU.DoubleHeightPixels && !IPPU.PseudoHires)
+			HDMode7Begin(GFX.StartY);
+
 		if (!IPPU.DoubleHeightPixels && IPPU.Interlace && (PPU.BGMode == 5 || PPU.BGMode == 6))
 		{
 			IPPU.DoubleHeightPixels = TRUE;
@@ -491,13 +560,10 @@ void S9xUpdateScreen (void)
 		if ((Memory.FillRAM[0x2130] & 0x30) != 0x30 && (Memory.FillRAM[0x2131] & 0x3f))
 			GFX.FixedColour = BUILD_PIXEL(IPPU.XB[PPU.FixedColourRed], IPPU.XB[PPU.FixedColourGreen], IPPU.XB[PPU.FixedColourBlue]);
 
-		if (PPU.BGMode == 5 || PPU.BGMode == 6 || IPPU.PseudoHires ||
-			((Memory.FillRAM[0x2130] & 0x30) != 0x30 && (Memory.FillRAM[0x2130] & 2) && (Memory.FillRAM[0x2131] & 0x3f) && (Memory.FillRAM[0x212d] & 0x1f)))
-			// If hires (Mode 5/6 or pseudo-hires) or math is to be done
-			// involving the subscreen, then we need to render the subscreen...
-			RenderScreen(TRUE);
+		RenderScreens();
 
-		RenderScreen(FALSE);
+		if (GFX.HDMode7Frame)
+			HDMode7HalfLines();
 	}
 	else
 	{
@@ -510,9 +576,24 @@ void S9xUpdateScreen (void)
 		for (uint32 l = GFX.StartY; l <= GFX.EndY; l++, GFX.S += GFX.PPL)
 			for (int x = 0; x < IPPU.RenderedScreenWidth; x++)
 				GFX.S[x] = black;
+
+		if (GFX.HDMode7Frame) // Snes9x PS5 2.13: the half lines too
+			for (uint32 l = GFX.StartY; l <= GFX.EndY; l++)
+				memcpy(GFX.Screen + l * GFX.PPL + GFX.RealPPL, GFX.Screen + l * GFX.PPL, IPPU.RenderedScreenWidth * sizeof(uint16));
 	}
 
 	IPPU.PreviousLine = IPPU.CurrentLine;
+}
+
+static void RenderScreens (void)
+{
+	if (PPU.BGMode == 5 || PPU.BGMode == 6 || IPPU.PseudoHires ||
+		((Memory.FillRAM[0x2130] & 0x30) != 0x30 && (Memory.FillRAM[0x2130] & 2) && (Memory.FillRAM[0x2131] & 0x3f) && (Memory.FillRAM[0x212d] & 0x1f)))
+		// If hires (Mode 5/6 or pseudo-hires) or math is to be done
+		// involving the subscreen, then we need to render the subscreen...
+		RenderScreen(TRUE);
+
+	RenderScreen(FALSE);
 }
 
 static void SetupOBJ (void)

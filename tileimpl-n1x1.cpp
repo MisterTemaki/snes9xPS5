@@ -30,5 +30,8 @@ namespace TileImpl {
 	template struct Renderers<DrawMode7BG1, Normal1x1>;
 	template struct Renderers<DrawMode7MosaicBG2, Normal1x1>;
 	template struct Renderers<DrawMode7BG2, Normal1x1>;
+	// Snes9x PS5 2.13: HD Mode 7 (one screen point at a time, in a frame twice as wide)
+	template struct Renderers<DrawMode7HDBG1, Normal1x1>;
+	template struct Renderers<DrawMode7HDBG2, Normal1x1>;
 
 } // namespace TileImpl

@@ -640,6 +640,121 @@ namespace TileImpl {
 	template<class PIXEL>
 	struct DrawMode7BG2 : public DrawTileNormal<PIXEL, DrawMode7BG2_OP> {};
 
+	// Snes9x PS5 2.13: HD Mode 7. The frame is twice as wide and twice as tall (gfx.cpp, HDMode7Begin): the screen pixel
+	// (x, Line) is the four points (2x + i, 2 Line + GFX.HDMode7Row), i = 0 or 1, the row drawn by its own pass. Each point
+	// takes the plane where the matrix puts the screen position (x + i/2, Line + row/2): DrawTileNormal's sums worked in
+	// 1/512 of a texel instead of 1/256 (twice each sum, plus half a step of A and C across, of B and D down; the steps
+	// turned round with the flips). The point (0, 0) of each pixel is the pixel DrawTileNormal draws. PIXEL is a 1x1
+	// plotter, called with the point's column.
+	template<class PIXEL, class OP>
+	struct DrawTileNormalHD
+	{
+		typedef void (*call_t)(uint32 Left, uint32 Right, int D);
+
+		static void Draw(uint32 Left, uint32 Right, int D)
+		{
+			uint8	*VRAM1 = Memory.VRAM + 1;
+
+			if (OP::DCMODE())
+			{
+				GFX.RealScreenColors = DirectColourMaps[0];
+			}
+			else
+				GFX.RealScreenColors = IPPU.ScreenColors;
+
+			GFX.ScreenColors = GFX.ClipColors ? BlackColourMap : GFX.RealScreenColors;
+
+			const int	row = GFX.HDMode7Row;
+			int	aa, cc;
+			int	startx;
+
+			uint32	Offset = GFX.StartY * GFX.PPL;
+			struct SLineMatrixData	*l = &LineMatrixData[GFX.StartY];
+
+			OFFSET_IN_LINE;
+			for (uint32 Line = GFX.StartY; Line <= GFX.EndY; Line++, Offset += GFX.PPL, l++)
+			{
+				int	yy, starty;
+
+				int32	HOffset = ((int32) l->M7HOFS  << 19) >> 19;
+				int32	VOffset = ((int32) l->M7VOFS  << 19) >> 19;
+
+				int32	CentreX = ((int32) l->CentreX << 19) >> 19;
+				int32	CentreY = ((int32) l->CentreY << 19) >> 19;
+
+				if (PPU.Mode7VFlip)
+					starty = 255 - (int) (Line + 1);
+				else
+					starty = Line + 1;
+
+				yy = CLIP_10_BIT_SIGNED(VOffset - CentreY);
+
+				int	BB = ((l->MatrixB * starty) & ~63) + ((l->MatrixB * yy) & ~63) + (CentreX << 8);
+				int	DD = ((l->MatrixD * starty) & ~63) + ((l->MatrixD * yy) & ~63) + (CentreY << 8);
+
+				// half a line down: starty goes up by half (down by half with the vertical flip)
+				const int	bb = PPU.Mode7VFlip ? -l->MatrixB : l->MatrixB;
+				const int	dd = PPU.Mode7VFlip ? -l->MatrixD : l->MatrixD;
+				BB = 2 * BB + row * bb;
+				DD = 2 * DD + row * dd;
+
+				if (PPU.Mode7HFlip)
+				{
+					startx = Right - 1;
+					aa = -l->MatrixA;
+					cc = -l->MatrixC;
+				}
+				else
+				{
+					startx = Left;
+					aa = l->MatrixA;
+					cc = l->MatrixC;
+				}
+
+				int	xx = CLIP_10_BIT_SIGNED(HOffset - CentreX);
+				int	AA = 2 * (l->MatrixA * startx + ((l->MatrixA * xx) & ~63));
+				int	CC = 2 * (l->MatrixC * startx + ((l->MatrixC * xx) & ~63));
+
+				uint8	Pix;
+
+				for (uint32 x = Left; x < Right; x++, AA += 2 * aa, CC += 2 * cc)
+				{
+					for (int i = 0; i < 2; i++)
+					{
+						int	X = (AA + i * aa + BB) >> 9;
+						int	Y = (CC + i * cc + DD) >> 9;
+
+						uint8	b;
+
+						if (!PPU.Mode7Repeat)
+						{
+							X &= 0x3ff;
+							Y &= 0x3ff;
+						}
+
+						if (((X | Y) & ~0x3ff) == 0)
+						{
+							uint8	*TileData = VRAM1 + (Memory.VRAM[((Y & ~7) << 5) + ((X >> 2) & ~1)] << 7);
+							b = *(TileData + ((Y & 7) << 4) + ((X & 7) << 1));
+						}
+						else
+						if (PPU.Mode7Repeat == 3)
+							b = *(VRAM1    + ((Y & 7) << 4) + ((X & 7) << 1));
+						else
+							continue;
+
+						Pix = b & OP::MASK; DRAW_PIXEL(2 * x + i, Pix);
+					}
+				}
+			}
+		}
+	};
+
+	template<class PIXEL>
+	struct DrawMode7HDBG1 : public DrawTileNormalHD<PIXEL, DrawMode7BG1_OP> {};
+	template<class PIXEL>
+	struct DrawMode7HDBG2 : public DrawTileNormalHD<PIXEL, DrawMode7BG2_OP> {};
+
 	template<class PIXEL, class OP>
 	struct DrawTileMosaic
 	{
